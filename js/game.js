@@ -75,6 +75,11 @@
       this.pulses = [];
       this.particles = [];
       this.abyssParticles = [];
+      this.ventChimneys = [];
+      this.ventBubbles = [];
+      this.ventPlumes = [];
+      this.parallaxX = 0;
+      this.parallaxY = 0;
       this.pinLock = null;
       this.exitZone = { x: 820, y: 220, w: 80, h: 100 };
 
@@ -89,7 +94,7 @@
       this.bestTimes = safeReadJson(STORAGE_KEYS.RECORDS, {});
       this.audio.setMuted(this.settings.muted);
       this.audio.setVolume(this.settings.volume);
-      this._initAbyssParticles();
+      this._initAbyssEnvironment();
 
       this.state = STATES.MENU;
       this.levelIndex = 0;
@@ -112,19 +117,71 @@
       this.syncHud();
     }
 
-    _initAbyssParticles() {
+    _initAbyssEnvironment() {
+      // Multi-depth floating marine snow & bioluminescent motes
       this.abyssParticles = [];
-      for (let i = 0; i < 42; i++) {
+      for (let i = 0; i < 58; i++) {
+        const depth = 0.25 + (i % 4) * 0.24; // 4 parallax depth planes
         this.abyssParticles.push({
           x: Math.random() * this.width,
           y: Math.random() * this.height,
-          r: 1 + Math.random() * 2.8,
-          vy: 12 + Math.random() * 26,
-          vx: (Math.random() - 0.5) * 10,
-          alpha: 0.16 + Math.random() * 0.42,
+          r: 0.7 + depth * 2.1,
+          vy: 6 + depth * 18 + Math.random() * 8,
+          vx: (Math.random() - 0.5) * 10 * depth,
+          alpha: 0.12 + depth * 0.36,
+          depth,
+          glow: i % 5 === 0,
           phase: Math.random() * Math.PI * 2
         });
       }
+
+      // Hydrothermal underwater vent chimneys along the trench floor
+      this.ventChimneys = [
+        { x: 145, baseY: 540, h: 86, w: 46, phase: 0.2, glowHue: 'thermal' },
+        { x: 350, baseY: 540, h: 64, w: 36, phase: 1.7, glowHue: 'cyan' },
+        { x: 645, baseY: 540, h: 78, w: 42, phase: 3.1, glowHue: 'thermal' },
+        { x: 830, baseY: 540, h: 98, w: 50, phase: 4.5, glowHue: 'cyan' }
+      ];
+
+      // Seed buoyant bubbles rising from vents
+      this.ventBubbles = [];
+      for (let i = 0; i < 34; i++) {
+        const v = this.ventChimneys[i % this.ventChimneys.length];
+        this.ventBubbles.push(this._makeVentBubble(v, Math.random() * 440));
+      }
+
+      // Seed translucent thermal smoke plumes rising from chimneys
+      this.ventPlumes = [];
+      for (let i = 0; i < 24; i++) {
+        const v = this.ventChimneys[i % this.ventChimneys.length];
+        this.ventPlumes.push(this._makeVentPlume(v, Math.random()));
+      }
+    }
+
+    _makeVentBubble(vent, startOffsetY = 0) {
+      return {
+        ventX: vent.x,
+        x: vent.x + (Math.random() - 0.5) * 14,
+        y: vent.baseY - vent.h - startOffsetY,
+        r: 1.8 + Math.random() * 4.2,
+        vy: 34 + Math.random() * 48,
+        drift: 0.8 + Math.random() * 1.4,
+        phase: Math.random() * Math.PI * 2,
+        alpha: 0.28 + Math.random() * 0.42
+      };
+    }
+
+    _makeVentPlume(vent, progress = 0) {
+      return {
+        ventX: vent.x,
+        thermal: vent.glowHue === 'thermal',
+        x: vent.x + (Math.random() - 0.5) * 10,
+        y: vent.baseY - vent.h - progress * 210,
+        r: 12 + progress * 28,
+        life: progress, // 0 at mouth -> 1 dissipated
+        speed: 0.16 + Math.random() * 0.11,
+        sway: (Math.random() - 0.5) * 16
+      };
     }
 
     _saveSettings() {
@@ -394,19 +451,57 @@
       }
     }
 
-    _updateAbyssParticles(dt) {
+    _updateAbyssEnvironment(dt) {
+      // Smooth parallax target: gentle sway on menu, player offset during gameplay
+      let targetX = Math.sin(this.globalTime * 0.28) * 18;
+      let targetY = Math.cos(this.globalTime * 0.22) * 8;
+      if (!MENU_STATES.has(this.state)) {
+        targetX = -((this.player.x - this.width / 2) / (this.width / 2)) * 22;
+        targetY = -((this.player.y - this.height / 2) / (this.height / 2)) * 10;
+      }
+      const ease = Math.min(1, dt * 3.5);
+      this.parallaxX += (targetX - this.parallaxX) * ease;
+      this.parallaxY += (targetY - this.parallaxY) * ease;
+
       if (!this.settings.particles) return;
+
+      // Floating marine snow & bioluminescent particles
       for (let i = 0; i < this.abyssParticles.length; i++) {
         const p = this.abyssParticles[i];
-        p.phase += dt * 1.4;
+        p.phase += dt * (0.9 + p.depth * 0.9);
         p.y -= p.vy * dt;
-        p.x += (p.vx + Math.sin(p.phase) * 8) * dt;
-        if (p.y < -8) {
-          p.y = this.height + 8;
+        p.x += (p.vx + Math.sin(p.phase) * 7 * p.depth) * dt;
+        if (p.y < -10) {
+          p.y = this.height + 10;
           p.x = Math.random() * this.width;
         }
-        if (p.x < -8) p.x = this.width + 8;
-        if (p.x > this.width + 8) p.x = -8;
+        if (p.x < -12) p.x = this.width + 12;
+        if (p.x > this.width + 12) p.x = -12;
+      }
+
+      // Rising vent bubbles
+      for (let i = 0; i < this.ventBubbles.length; i++) {
+        const b = this.ventBubbles[i];
+        b.phase += dt * (2.6 + b.drift);
+        b.y -= b.vy * dt;
+        b.x += Math.sin(b.phase) * 14 * dt;
+        if (b.y < -14) {
+          const v = this.ventChimneys[i % this.ventChimneys.length];
+          this.ventBubbles[i] = this._makeVentBubble(v, 0);
+        }
+      }
+
+      // Rising hydrothermal vent plumes
+      for (let i = 0; i < this.ventPlumes.length; i++) {
+        const pl = this.ventPlumes[i];
+        pl.life += pl.speed * dt;
+        pl.y -= (24 + pl.life * 18) * dt;
+        pl.x += (pl.sway * 0.4 + Math.sin(this.globalTime * 0.8 + i) * 7) * dt;
+        pl.r = 12 + pl.life * 32;
+        if (pl.life >= 1) {
+          const v = this.ventChimneys[i % this.ventChimneys.length];
+          this.ventPlumes[i] = this._makeVentPlume(v, 0);
+        }
       }
     }
 
@@ -422,9 +517,13 @@
         this.toastTimer = Math.max(0, this.toastTimer - dt);
       }
 
+      // Keep abyssal environment smoothly animated across states
+      if (this.state !== STATES.PAUSED) {
+        this._updateAbyssEnvironment(dt);
+      }
+
       // Live abyssal underwater simulation behind Menu & sub-panels
       if (MENU_STATES.has(this.state)) {
-        this._updateAbyssParticles(dt);
         this.obstacles.update(dt, this.solenoids, this.pinLock);
         for (let i = 0; i < this.solenoids.length; i++) {
           this.solenoids[i].update(dt);
@@ -635,11 +734,12 @@
     }
 
     _drawFloorGrid(ctx) {
-      ctx.fillStyle = '#0d1520';
+      // Translucent submerged facility viewport glaze so the layered abyss shows underneath
+      ctx.fillStyle = 'rgba(4, 15, 28, 0.56)';
       ctx.fillRect(0, 0, this.width, this.height);
 
-      // Blueprint grid
-      ctx.strokeStyle = 'rgba(56, 189, 248, 0.06)';
+      // Subtle reinforced steel grating / blueprint grid
+      ctx.strokeStyle = 'rgba(56, 189, 248, 0.08)';
       ctx.lineWidth = 1;
       const step = 40;
       ctx.beginPath();
@@ -653,12 +753,15 @@
       }
       ctx.stroke();
 
-      // Subtle sector watermark
+      // Subtle sector watermark & depth readout stamp
       ctx.save();
       ctx.font = 'bold 42px Consolas, monospace';
-      ctx.fillStyle = 'rgba(148, 163, 184, 0.05)';
+      ctx.fillStyle = 'rgba(125, 211, 252, 0.06)';
       ctx.textAlign = 'center';
-      ctx.fillText(`SECTOR 0${this.levelIndex + 1}`, this.width / 2, this.height / 2 + 14);
+      ctx.fillText(`SECTOR 0${this.levelIndex + 1}`, this.width / 2, this.height / 2 + 12);
+      ctx.font = '11px Consolas, monospace';
+      ctx.fillStyle = 'rgba(103, 232, 249, 0.14)';
+      ctx.fillText(`TRENCH DEPTH ${2400 + this.levelIndex * 180}M`, this.width / 2, this.height / 2 + 34);
       ctx.restore();
     }
 
@@ -739,72 +842,578 @@
       ctx.restore();
     }
 
-    _drawAbyssBackdrop(ctx) {
-      // Deep oceanic trench gradient
+    _drawDeepOceanLayer(ctx) {
+      // Layer 1: Dark abyssal ocean gradient
       const bg = ctx.createLinearGradient(0, 0, 0, this.height);
-      bg.addColorStop(0, '#041a30');
-      bg.addColorStop(0.45, '#031222');
-      bg.addColorStop(1, '#01070f');
+      bg.addColorStop(0, '#05223d');
+      bg.addColorStop(0.32, '#031528');
+      bg.addColorStop(0.7, '#020c18');
+      bg.addColorStop(1, '#01050b');
       ctx.fillStyle = bg;
       ctx.fillRect(0, 0, this.width, this.height);
 
-      // Subtle submarine ridge silhouettes along the abyssal floor
+      // Volumetric pelagic light shafts drifting down from far above
       ctx.save();
-      ctx.fillStyle = 'rgba(2, 11, 22, 0.9)';
+      const rayShift = Math.sin(this.globalTime * 0.22) * 26;
+      const rays = [
+        { x: 140 + rayShift, w: 120, a: 0.065 },
+        { x: 380 - rayShift * 0.6, w: 170, a: 0.08 },
+        { x: 640 + rayShift * 0.8, w: 145, a: 0.06 },
+        { x: 840 - rayShift * 0.5, w: 110, a: 0.05 }
+      ];
+      for (let i = 0; i < rays.length; i++) {
+        const r = rays[i];
+        const grad = ctx.createLinearGradient(r.x, 0, r.x + 80, this.height * 0.85);
+        grad.addColorStop(0, `rgba(56, 189, 248, ${r.a})`);
+        grad.addColorStop(0.55, `rgba(14, 165, 233, ${r.a * 0.32})`);
+        grad.addColorStop(1, 'rgba(14, 165, 233, 0)');
+        ctx.fillStyle = grad;
+        ctx.beginPath();
+        ctx.moveTo(r.x - r.w * 0.35, 0);
+        ctx.lineTo(r.x + r.w * 0.35, 0);
+        ctx.lineTo(r.x + r.w * 1.15, this.height * 0.9);
+        ctx.lineTo(r.x - r.w * 0.15, this.height * 0.9);
+        ctx.closePath();
+        ctx.fill();
+      }
+
+      // Soft bioluminescent abyssal haze pockets
+      const haze1 = ctx.createRadialGradient(230, 390, 20, 230, 390, 260);
+      haze1.addColorStop(0, 'rgba(6, 182, 212, 0.11)');
+      haze1.addColorStop(1, 'rgba(6, 182, 212, 0)');
+      ctx.fillStyle = haze1;
+      ctx.fillRect(0, 120, 520, 420);
+
+      const haze2 = ctx.createRadialGradient(740, 330, 20, 740, 330, 250);
+      haze2.addColorStop(0, 'rgba(14, 116, 144, 0.12)');
+      haze2.addColorStop(1, 'rgba(14, 116, 144, 0)');
+      ctx.fillStyle = haze2;
+      ctx.fillRect(460, 80, 500, 460);
+      ctx.restore();
+    }
+
+    _drawFarTrenchCliffs(ctx, ox, oy) {
+      // Layer 2: Distant canyon silhouettes & far outpost beacons
+      ctx.save();
+      ctx.translate(ox, oy);
+
+      // Far rear horizon ridge
+      ctx.fillStyle = '#041221';
       ctx.beginPath();
-      ctx.moveTo(0, this.height);
-      ctx.lineTo(0, 425);
-      ctx.lineTo(130, 392);
-      ctx.lineTo(265, 438);
-      ctx.lineTo(420, 378);
-      ctx.lineTo(590, 432);
-      ctx.lineTo(745, 385);
-      ctx.lineTo(880, 428);
-      ctx.lineTo(this.width, 405);
-      ctx.lineTo(this.width, this.height);
+      ctx.moveTo(-40, this.height + 20);
+      ctx.lineTo(-40, 315);
+      ctx.lineTo(100, 285);
+      ctx.lineTo(220, 338);
+      ctx.lineTo(355, 298);
+      ctx.lineTo(485, 344);
+      ctx.lineTo(625, 292);
+      ctx.lineTo(765, 326);
+      ctx.lineTo(905, 276);
+      ctx.lineTo(this.width + 40, 310);
+      ctx.lineTo(this.width + 40, this.height + 20);
       ctx.closePath();
       ctx.fill();
 
-      // Subtle concentric sonar rings centered behind menu
-      const cx = this.width / 2;
-      const cy = this.height / 2;
-      ctx.strokeStyle = 'rgba(34, 211, 238, 0.08)';
-      ctx.lineWidth = 1.2;
-      for (let r = 110; r <= 370; r += 85) {
+      // Far left canyon wall
+      ctx.fillStyle = '#03101d';
+      ctx.beginPath();
+      ctx.moveTo(-40, -20);
+      ctx.lineTo(128, -20);
+      ctx.lineTo(95, 110);
+      ctx.lineTo(148, 225);
+      ctx.lineTo(108, 340);
+      ctx.lineTo(175, 455);
+      ctx.lineTo(240, this.height + 20);
+      ctx.lineTo(-40, this.height + 20);
+      ctx.closePath();
+      ctx.fill();
+
+      // Far right canyon wall
+      ctx.beginPath();
+      ctx.moveTo(this.width + 40, -20);
+      ctx.lineTo(this.width - 135, -20);
+      ctx.lineTo(this.width - 96, 120);
+      ctx.lineTo(this.width - 155, 240);
+      ctx.lineTo(this.width - 112, 355);
+      ctx.lineTo(this.width - 185, 462);
+      ctx.lineTo(this.width - 250, this.height + 20);
+      ctx.lineTo(this.width + 40, this.height + 20);
+      ctx.closePath();
+      ctx.fill();
+
+      // Distant canyon marker beacons
+      const pulse = 0.5 + 0.5 * Math.sin(this.globalTime * 2.1);
+      const beacons = [
+        { x: 132, y: 215, c: 'rgba(56, 189, 248,' },
+        { x: this.width - 140, y: 232, c: 'rgba(56, 189, 248,' },
+        { x: 485, y: 332, c: 'rgba(251, 191, 36,' }
+      ];
+      for (let i = 0; i < beacons.length; i++) {
+        const b = beacons[i];
+        const a = 0.28 + pulse * 0.45;
+        ctx.fillStyle = `${b.c} ${a})`;
         ctx.beginPath();
-        ctx.arc(cx, cy, r, 0, Math.PI * 2);
+        ctx.arc(b.x, b.y, 2.5, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = `${b.c} ${a * 0.24})`;
+        ctx.beginPath();
+        ctx.arc(b.x, b.y, 12, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.restore();
+    }
+
+    _drawMechanicalStructures(ctx, ox, oy) {
+      // Layer 3: Mid-ground submerged towers, pressure dome, pipes, and glowing strips
+      ctx.save();
+      ctx.translate(ox, oy);
+      const glowPulse = 0.6 + 0.4 * Math.sin(this.globalTime * 2.8);
+
+      // Hanging catenary power cables spanning the trench
+      ctx.strokeStyle = 'rgba(30, 58, 86, 0.72)';
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.moveTo(160, 118);
+      ctx.quadraticCurveTo(480, 210, 800, 118);
+      ctx.stroke();
+
+      ctx.strokeStyle = 'rgba(14, 165, 233, 0.18)';
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.moveTo(160, 134);
+      ctx.quadraticCurveTo(480, 242, 800, 134);
+      ctx.stroke();
+
+      // Left braced industrial pylon tower
+      this._drawSubTower(ctx, 132, 92, 54, 378, glowPulse, 'cyan');
+      // Right braced industrial pylon tower
+      this._drawSubTower(ctx, 774, 88, 56, 386, glowPulse, 'cyan');
+
+      // Mid-background submerged pressure dome / research hub
+      const dx = 480;
+      const dy = 382;
+      ctx.fillStyle = '#07182a';
+      ctx.strokeStyle = 'rgba(56, 189, 248, 0.28)';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(dx, dy, 88, Math.PI, 0, false);
+      ctx.lineTo(dx + 88, dy + 65);
+      ctx.lineTo(dx - 88, dy + 65);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      // Dome structural ribs
+      ctx.strokeStyle = 'rgba(100, 160, 205, 0.22)';
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.moveTo(dx, dy - 88);
+      ctx.lineTo(dx, dy + 40);
+      ctx.moveTo(dx - 44, dy - 75);
+      ctx.lineTo(dx - 30, dy + 40);
+      ctx.moveTo(dx + 44, dy - 75);
+      ctx.lineTo(dx + 30, dy + 40);
+      ctx.stroke();
+
+      // Glowing viewport strip across the pressure dome
+      ctx.shadowColor = '#22d3ee';
+      ctx.shadowBlur = 12;
+      ctx.fillStyle = `rgba(56, 189, 248, ${0.42 + glowPulse * 0.35})`;
+      for (let i = -2; i <= 2; i++) {
+        ctx.beginPath();
+        ctx.roundRect(dx + i * 26 - 8, dy - 30, 16, 10, 3);
+        ctx.fill();
+      }
+      ctx.shadowBlur = 0;
+
+      // Vertical conduit pipes flanking the dome
+      ctx.fillStyle = '#0b2238';
+      ctx.strokeStyle = 'rgba(56, 189, 248, 0.2)';
+      ctx.lineWidth = 1.5;
+      const pipes = [258, 274, 672, 688];
+      for (let i = 0; i < pipes.length; i++) {
+        ctx.fillRect(pipes[i], 0, 8, this.height);
+        ctx.strokeRect(pipes[i], 0, 8, this.height);
+      }
+
+      // Faint animated energy pulses traveling down conduits
+      ctx.fillStyle = 'rgba(103, 232, 249, 0.55)';
+      for (let i = 0; i < pipes.length; i++) {
+        const py = ((this.globalTime * (45 + i * 9) + i * 130) % this.height);
+        ctx.fillRect(pipes[i] + 1, py, 6, 18);
+      }
+      ctx.restore();
+    }
+
+    _drawSubTower(ctx, x, y, w, h, glowPulse) {
+      // Tower main frame
+      ctx.fillStyle = '#061524';
+      ctx.strokeStyle = 'rgba(56, 189, 248, 0.28)';
+      ctx.lineWidth = 2;
+      ctx.fillRect(x, y, w, h);
+      ctx.strokeRect(x, y, w, h);
+
+      // Diagonal truss cross-braces
+      ctx.strokeStyle = 'rgba(56, 189, 248, 0.14)';
+      ctx.lineWidth = 1.5;
+      for (let sy = y + 18; sy < y + h - 30; sy += 46) {
+        ctx.beginPath();
+        ctx.moveTo(x + 4, sy);
+        ctx.lineTo(x + w - 4, sy + 36);
+        ctx.moveTo(x + w - 4, sy);
+        ctx.lineTo(x + 4, sy + 36);
         ctx.stroke();
       }
 
-      // Crosshair hairlines
-      ctx.strokeStyle = 'rgba(56, 189, 248, 0.05)';
-      ctx.beginPath();
-      ctx.moveTo(cx, 20);
-      ctx.lineTo(cx, this.height - 20);
-      ctx.moveTo(40, cy);
-      ctx.lineTo(this.width - 40, cy);
-      ctx.stroke();
+      // Glowing vertical neon strips
+      ctx.fillStyle = `rgba(34, 211, 238, ${0.35 + glowPulse * 0.32})`;
+      ctx.fillRect(x + 6, y + 14, 3, h - 28);
+      ctx.fillRect(x + w - 9, y + 14, 3, h - 28);
 
-      // Expanding gentle sonar ping
-      const pingR = ((this.globalTime * 55) % 420);
-      const pingA = Math.max(0, 1 - pingR / 420) * 0.22;
-      ctx.strokeStyle = `rgba(103, 232, 249, ${pingA})`;
+      // Amber warning beacon on crown
+      const blink = 0.5 + 0.5 * Math.sin(this.globalTime * 3.4 + x);
+      ctx.fillStyle = `rgba(245, 158, 11, ${0.35 + blink * 0.6})`;
+      ctx.beginPath();
+      ctx.arc(x + w / 2, y - 4, 4, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = `rgba(245, 158, 11, ${0.14 + blink * 0.18})`;
+      ctx.beginPath();
+      ctx.arc(x + w / 2, y - 4, 16, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    _drawRockyTrench(ctx, ox, oy) {
+      // Layer 4: Foreground stratified basalt trench walls & rocky floor ledges
+      ctx.save();
+      ctx.translate(ox, oy);
+
+      // Trench floor basalt polygon
+      const floorPts = [
+        [-40, 560], [-40, 448], [62, 434], [145, 456], [235, 422],
+        [330, 448], [418, 430], [505, 458], [608, 428], [695, 448],
+        [788, 418], [878, 442], [1000, 426], [1000, 560]
+      ];
+      ctx.fillStyle = '#040e1a';
+      ctx.beginPath();
+      ctx.moveTo(floorPts[0][0], floorPts[0][1]);
+      for (let i = 1; i < floorPts.length; i++) {
+        ctx.lineTo(floorPts[i][0], floorPts[i][1]);
+      }
+      ctx.closePath();
+      ctx.fill();
+
+      // Subtle cyan rim-light along top rock ridge (light filtering from above)
+      ctx.strokeStyle = 'rgba(56, 189, 248, 0.24)';
       ctx.lineWidth = 2;
       ctx.beginPath();
-      ctx.arc(cx, cy, pingR, 0, Math.PI * 2);
+      ctx.moveTo(floorPts[1][0], floorPts[1][1]);
+      for (let i = 2; i < floorPts.length - 1; i++) {
+        ctx.lineTo(floorPts[i][0], floorPts[i][1]);
+      }
       ctx.stroke();
 
-      // Subtle drifting underwater bubbles & glowing cyan motes
+      // Stratified lower rock shelf shadow & bevel facets
+      ctx.fillStyle = '#020810';
+      ctx.beginPath();
+      ctx.moveTo(-40, 560);
+      ctx.lineTo(-40, 492);
+      ctx.lineTo(110, 474);
+      ctx.lineTo(245, 502);
+      ctx.lineTo(395, 468);
+      ctx.lineTo(548, 498);
+      ctx.lineTo(712, 470);
+      ctx.lineTo(860, 496);
+      ctx.lineTo(1000, 476);
+      ctx.lineTo(1000, 560);
+      ctx.closePath();
+      ctx.fill();
+
+      // Rocky framing overhangs on left & right foreground edges
+      ctx.fillStyle = '#030b14';
+      ctx.beginPath();
+      ctx.moveTo(-40, -20);
+      ctx.lineTo(44, -20);
+      ctx.lineTo(30, 88);
+      ctx.lineTo(56, 178);
+      ctx.lineTo(26, 275);
+      ctx.lineTo(52, 378);
+      ctx.lineTo(95, 560);
+      ctx.lineTo(-40, 560);
+      ctx.closePath();
+      ctx.fill();
+
+      ctx.beginPath();
+      ctx.moveTo(1000, -20);
+      ctx.lineTo(916, -20);
+      ctx.lineTo(932, 95);
+      ctx.lineTo(902, 198);
+      ctx.lineTo(936, 298);
+      ctx.lineTo(908, 392);
+      ctx.lineTo(865, 560);
+      ctx.lineTo(1000, 560);
+      ctx.closePath();
+      ctx.fill();
+
+      // Faint specular edge on overhang rock lips
+      ctx.strokeStyle = 'rgba(56, 189, 248, 0.16)';
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.moveTo(44, -20);
+      ctx.lineTo(30, 88);
+      ctx.lineTo(56, 178);
+      ctx.lineTo(26, 275);
+      ctx.lineTo(52, 378);
+      ctx.stroke();
+
+      ctx.beginPath();
+      ctx.moveTo(916, -20);
+      ctx.lineTo(932, 95);
+      ctx.lineTo(902, 198);
+      ctx.lineTo(936, 298);
+      ctx.lineTo(908, 392);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    _drawVentsAndParticles(ctx, ox, oy) {
+      // Layer 5: Hydrothermal vents, rising smoke plumes, buoyant bubbles, floating motes
+      ctx.save();
+      ctx.translate(ox, oy);
+
+      // Smoke plumes behind chimney lip
       if (this.settings.particles) {
-        for (let i = 0; i < this.abyssParticles.length; i++) {
-          const p = this.abyssParticles[i];
-          ctx.fillStyle = `rgba(125, 211, 252, ${p.alpha})`;
+        for (let i = 0; i < this.ventPlumes.length; i++) {
+          const pl = this.ventPlumes[i];
+          const alpha = (1 - pl.life) * 0.24;
+          const grad = ctx.createRadialGradient(pl.x, pl.y, 2, pl.x, pl.y, pl.r);
+          if (pl.thermal) {
+            grad.addColorStop(0, `rgba(249, 115, 22, ${alpha * 0.45})`);
+            grad.addColorStop(0.45, `rgba(15, 42, 62, ${alpha})`);
+          } else {
+            grad.addColorStop(0, `rgba(34, 211, 238, ${alpha * 0.55})`);
+            grad.addColorStop(0.45, `rgba(12, 46, 68, ${alpha})`);
+          }
+          grad.addColorStop(1, 'rgba(6, 20, 34, 0)');
+          ctx.fillStyle = grad;
           ctx.beginPath();
-          ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
+          ctx.arc(pl.x, pl.y, pl.r, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+
+      // Basalt hydrothermal chimneys
+      for (let i = 0; i < this.ventChimneys.length; i++) {
+        const v = this.ventChimneys[i];
+        const topY = v.baseY - v.h;
+        const flicker = 0.65 + 0.35 * Math.sin(this.globalTime * 7 + v.phase);
+
+        ctx.fillStyle = '#071522';
+        ctx.strokeStyle = 'rgba(71, 130, 175, 0.32)';
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.moveTo(v.x - v.w * 0.62, v.baseY + 20);
+        ctx.lineTo(v.x - v.w * 0.38, topY + 24);
+        ctx.lineTo(v.x - v.w * 0.24, topY);
+        ctx.lineTo(v.x + v.w * 0.24, topY);
+        ctx.lineTo(v.x + v.w * 0.38, topY + 28);
+        ctx.lineTo(v.x + v.w * 0.66, v.baseY + 20);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+
+        // Glowing vent mouth core
+        const mouthGrad = ctx.createRadialGradient(v.x, topY + 2, 1, v.x, topY + 2, 22);
+        if (v.glowHue === 'thermal') {
+          mouthGrad.addColorStop(0, `rgba(251, 191, 36, ${0.85 * flicker})`);
+          mouthGrad.addColorStop(0.45, `rgba(234, 88, 12, ${0.42 * flicker})`);
+          mouthGrad.addColorStop(1, 'rgba(234, 88, 12, 0)');
+        } else {
+          mouthGrad.addColorStop(0, `rgba(165, 243, 252, ${0.85 * flicker})`);
+          mouthGrad.addColorStop(0.45, `rgba(14, 165, 233, ${0.44 * flicker})`);
+          mouthGrad.addColorStop(1, 'rgba(14, 165, 233, 0)');
+        }
+        ctx.fillStyle = mouthGrad;
+        ctx.beginPath();
+        ctx.arc(v.x, topY + 2, 22, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      // Buoyant rising bubbles with specular highlight
+      if (this.settings.particles) {
+        for (let i = 0; i < this.ventBubbles.length; i++) {
+          const b = this.ventBubbles[i];
+          ctx.strokeStyle = `rgba(186, 230, 253, ${b.alpha})`;
+          ctx.fillStyle = `rgba(56, 189, 248, ${b.alpha * 0.16})`;
+          ctx.lineWidth = 1;
+          ctx.beginPath();
+          ctx.arc(b.x, b.y, b.r, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.stroke();
+
+          // Tiny specular glint dot
+          ctx.fillStyle = `rgba(240, 249, 255, ${b.alpha * 0.9})`;
+          ctx.beginPath();
+          ctx.arc(b.x - b.r * 0.3, b.y - b.r * 0.3, Math.max(0.6, b.r * 0.25), 0, Math.PI * 2);
           ctx.fill();
         }
       }
       ctx.restore();
+
+      // Multi-depth floating marine snow & bioluminescent particles
+      if (this.settings.particles) {
+        ctx.save();
+        for (let i = 0; i < this.abyssParticles.length; i++) {
+          const p = this.abyssParticles[i];
+          const px = p.x + this.parallaxX * p.depth * 0.9;
+          const py = p.y + this.parallaxY * p.depth * 0.9;
+          if (p.glow) {
+            ctx.fillStyle = `rgba(103, 232, 249, ${p.alpha * 0.28})`;
+            ctx.beginPath();
+            ctx.arc(px, py, p.r * 3.1, 0, Math.PI * 2);
+            ctx.fill();
+          }
+          ctx.fillStyle = p.glow
+            ? `rgba(207, 250, 254, ${p.alpha * 1.15})`
+            : `rgba(148, 207, 238, ${p.alpha})`;
+          ctx.beginPath();
+          ctx.arc(px, py, p.r, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        ctx.restore();
+      }
+    }
+
+    _drawDepthIndicators(ctx, isMenu) {
+      // Layer 6: Diegetic submarine depth scale rulers & vignette
+      const baseDepth = 2300 + this.levelIndex * 180;
+      const ratio = isMenu
+        ? 0.45 + 0.1 * Math.sin(this.globalTime * 0.5)
+        : global.Collision.clamp(this.player.y / this.height, 0, 1);
+      const currentDepth = Math.round(baseDepth + ratio * 240);
+
+      ctx.save();
+      // Outer depth vignette
+      const vig = ctx.createRadialGradient(
+        this.width / 2,
+        this.height / 2,
+        this.width * 0.28,
+        this.width / 2,
+        this.height / 2,
+        this.width * 0.65
+      );
+      vig.addColorStop(0, 'rgba(0, 0, 0, 0)');
+      vig.addColorStop(1, isMenu ? 'rgba(1, 5, 12, 0.58)' : 'rgba(1, 6, 14, 0.4)');
+      ctx.fillStyle = vig;
+      ctx.fillRect(0, 0, this.width, this.height);
+
+      // Left depth scale ruler
+      const rulerX = isMenu ? 24 : 7;
+      const topY = 58;
+      const botY = this.height - 58;
+      const span = botY - topY;
+      ctx.strokeStyle = isMenu ? 'rgba(56, 189, 248, 0.42)' : 'rgba(56, 189, 248, 0.28)';
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(rulerX, topY);
+      ctx.lineTo(rulerX, botY);
+      ctx.stroke();
+
+      ctx.font = '9px Consolas, monospace';
+      ctx.fillStyle = isMenu ? 'rgba(125, 211, 252, 0.68)' : 'rgba(125, 211, 252, 0.42)';
+      ctx.textAlign = 'left';
+      for (let i = 0; i <= 8; i++) {
+        const y = topY + (span * i) / 8;
+        const major = i % 2 === 0;
+        ctx.beginPath();
+        ctx.moveTo(rulerX, y);
+        ctx.lineTo(rulerX + (major ? 10 : 5), y);
+        ctx.stroke();
+        if (major && isMenu) {
+          ctx.fillText(`${baseDepth + i * 30}M`, rulerX + 14, y + 3);
+        }
+      }
+
+      // Live depth pointer triangle
+      const ptrY = topY + ratio * span;
+      ctx.fillStyle = '#22d3ee';
+      ctx.beginPath();
+      ctx.moveTo(rulerX + 1, ptrY);
+      ctx.lineTo(rulerX + 7, ptrY - 4);
+      ctx.lineTo(rulerX + 7, ptrY + 4);
+      ctx.closePath();
+      ctx.fill();
+
+      // Right-edge compact depth badge
+      if (isMenu) {
+        ctx.textAlign = 'right';
+        ctx.strokeStyle = 'rgba(56, 189, 248, 0.32)';
+        ctx.beginPath();
+        ctx.moveTo(this.width - 24, topY);
+        ctx.lineTo(this.width - 24, botY);
+        ctx.stroke();
+        for (let i = 0; i <= 8; i++) {
+          const y = topY + (span * i) / 8;
+          ctx.beginPath();
+          ctx.moveTo(this.width - 24, y);
+          ctx.lineTo(this.width - 24 - (i % 2 === 0 ? 10 : 5), y);
+          ctx.stroke();
+        }
+        ctx.font = 'bold 10px Consolas, monospace';
+        ctx.fillStyle = 'rgba(103, 232, 249, 0.85)';
+        ctx.fillText(`${currentDepth}M`, this.width - 30, 44);
+      } else {
+        ctx.textAlign = 'right';
+        ctx.font = 'bold 9px Consolas, monospace';
+        ctx.fillStyle = 'rgba(103, 232, 249, 0.55)';
+        ctx.fillText(`${currentDepth}M`, this.width - 26, 14);
+      }
+      ctx.restore();
+    }
+
+    _drawAbyssEnvironment(ctx, isMenu) {
+      this._drawDeepOceanLayer(ctx);
+      this._drawFarTrenchCliffs(ctx, this.parallaxX * 0.18, this.parallaxY * 0.14);
+      this._drawMechanicalStructures(ctx, this.parallaxX * 0.38, this.parallaxY * 0.28);
+      this._drawRockyTrench(ctx, this.parallaxX * 0.62, this.parallaxY * 0.42);
+      this._drawVentsAndParticles(ctx, this.parallaxX * 0.62, this.parallaxY * 0.42);
+
+      // Menu-mode sonar rings & ping
+      if (isMenu) {
+        ctx.save();
+        const cx = this.width / 2;
+        const cy = this.height / 2;
+        ctx.strokeStyle = 'rgba(34, 211, 238, 0.08)';
+        ctx.lineWidth = 1.2;
+        for (let r = 110; r <= 370; r += 85) {
+          ctx.beginPath();
+          ctx.arc(cx, cy, r, 0, Math.PI * 2);
+          ctx.stroke();
+        }
+        ctx.strokeStyle = 'rgba(56, 189, 248, 0.05)';
+        ctx.beginPath();
+        ctx.moveTo(cx, 20);
+        ctx.lineTo(cx, this.height - 20);
+        ctx.moveTo(40, cy);
+        ctx.lineTo(this.width - 40, cy);
+        ctx.stroke();
+
+        const pingR = (this.globalTime * 55) % 420;
+        const pingA = Math.max(0, 1 - pingR / 420) * 0.22;
+        ctx.strokeStyle = `rgba(103, 232, 249, ${pingA})`;
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.arc(cx, cy, pingR, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      if (isMenu) {
+        this._drawDepthIndicators(ctx, true);
+      }
+    }
+
+    _drawAbyssBackdrop(ctx) {
+      this._drawAbyssEnvironment(ctx, true);
     }
 
     render() {
@@ -822,7 +1431,9 @@
         ctx.translate(sx, sy);
       }
 
+      this._drawAbyssEnvironment(ctx, false);
       this._drawFloorGrid(ctx);
+      this._drawDepthIndicators(ctx, false);
       this._drawCircuitTraces(ctx);
       this._drawExitZone(ctx);
       this.battery.draw(ctx, this.globalTime);
