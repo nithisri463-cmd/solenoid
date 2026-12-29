@@ -614,6 +614,7 @@
       // Movement & collision resolution
       this.player.update(dt, moveVec);
       this.obstacles.resolveSolids(this.player, this.width, this.height);
+      this.player.constrainToBounds(this.width, this.height, 20);
 
       // Update battery system (pickups & recharge pads)
       const charging = this.battery.update(dt, this.player, this.audio, (x, y, c, n) =>
