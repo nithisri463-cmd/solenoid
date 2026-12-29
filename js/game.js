@@ -412,20 +412,17 @@
     }
 
     _handleGlobalShortcuts() {
-      if (this.input.consumePress('KeyM')) {
+      if (this.input.consumeAction('mute')) {
         this.audio.unlock();
         this.audio.toggleMute();
         this._saveSettings();
         this._syncSettingsUI();
       }
-      if (this.input.consumePress('KeyP')) {
-        this.togglePause();
-      }
-      if (this.input.consumePress('KeyR') && (this.state === STATES.PLAYING || this.state === STATES.PAUSED || this.state === STATES.GAME_OVER)) {
+      if (this.input.consumeAction('restart') && (this.state === STATES.PLAYING || this.state === STATES.PAUSED || this.state === STATES.GAME_OVER)) {
         this.audio.unlock();
         this.loadLevel(this.levelIndex, true);
       }
-      if (this.input.consumePress('Escape')) {
+      if (this.input.consumeAction('pause')) {
         if (this.state === STATES.PINLOCK) {
           this.pinLock.close();
           this.state = STATES.PLAYING;
@@ -442,12 +439,85 @@
           this.togglePause();
         }
       }
-      if (this.state === STATES.MENU && this.input.consumePress(['Enter', 'Space'])) {
+      if (this.state === STATES.MENU && (this.input.consumeAction('interact') || this.input.consumeAction('pulse'))) {
         this.audio.unlock();
         this.audio.playUiClick();
         this.totalTime = 0;
         this.loadLevel(0, true);
         this.canvas.focus();
+      }
+    }
+
+    _activatePulse() {
+      if (this.player.pulseCooldown > 0) return false;
+      if (this.battery.consume(this.battery.pulseCost)) {
+        this.player.pulseCooldown = 0.25;
+        this.pulses.push(new global.MagneticPulse(this.player.x, this.player.y, 125));
+        this.audio.playPulse();
+        this.spawnParticles(this.player.x, this.player.y, '#38bdf8', 10);
+        return true;
+      }
+      this.audio.playEmptyClick();
+      this.showToast('Battery depleted! Collect a cell or recharge.', 1.5);
+      return false;
+    }
+
+    _tryOpenPinLock() {
+      if (!this.pinLock || this.pinLock.unlocked) return false;
+      const dist = global.Collision.distance(this.player.x, this.player.y, this.pinLock.x, this.pinLock.y);
+      if (dist > 74) {
+        this.audio.playEmptyClick();
+        this.showToast('Move closer to Pin Lock!', 1.4);
+        return false;
+      }
+      if (this.pinLock.isPowered(this.solenoids)) {
+        this.pinLock.open();
+        this.state = STATES.PINLOCK;
+        this.input.clearTransient();
+        return true;
+      }
+      const rem = this.pinLock.getRemainingPower(this.solenoids);
+      this.audio.playEmptyClick();
+      this.showToast(`Energize ${rem} more coil${rem > 1 ? 's' : ''} first!`, 1.7);
+      return false;
+    }
+
+    _findMechanicalComponentAt(x, y) {
+      if (this.pinLock && global.Collision.distance(x, y, this.pinLock.x, this.pinLock.y) <= 34) {
+        return { type: 'pinlock', entity: this.pinLock };
+      }
+      for (let i = 0; i < this.solenoids.length; i++) {
+        const sol = this.solenoids[i];
+        if (global.Collision.distance(x, y, sol.x, sol.y) <= 32) {
+          return { type: 'solenoid', entity: sol };
+        }
+      }
+      for (let i = 0; i < this.battery.pads.length; i++) {
+        const pad = this.battery.pads[i];
+        if (global.Collision.pointInRect(x, y, pad)) {
+          return { type: 'pad', entity: pad };
+        }
+      }
+      return null;
+    }
+
+    _handleComponentClick(x, y) {
+      const target = this._findMechanicalComponentAt(x, y);
+      if (!target) return;
+
+      if (target.type === 'pinlock') {
+        this._tryOpenPinLock();
+      } else if (target.type === 'solenoid') {
+        const sol = target.entity;
+        const dist = global.Collision.distance(this.player.x, this.player.y, sol.x, sol.y);
+        if (dist <= 125) {
+          this._activatePulse();
+        } else {
+          this.audio.playEmptyClick();
+          this.showToast(`Move closer to ${sol.label} to interact!`, 1.4);
+        }
+      } else if (target.type === 'pad') {
+        this.showToast('Stand on CHG pad to recharge battery.', 1.4);
       }
     }
 
@@ -540,7 +610,8 @@
       // Pin-lock mini-game state
       if (this.state === STATES.PINLOCK) {
         const trigger =
-          this.input.consumePress(['Space', 'KeyE', 'Enter']) ||
+          this.input.consumeAction('pulse') ||
+          this.input.consumeAction('interact') ||
           Boolean(this.input.consumePointerPress());
         if (trigger) {
           const outcome = this.pinLock.attemptPin(this.audio);
@@ -564,8 +635,8 @@
       // PLAYING state
       const moveVec = this.input.getMoveVector();
 
-      // Magnetic dash (Shift)
-      if (this.input.consumePress(['ShiftLeft', 'ShiftRight', 'KeyQ'])) {
+      // Magnetic dash (Shift / Q)
+      if (this.input.consumeAction('dash')) {
         this.audio.unlock();
         if (this.battery.charge >= this.battery.dashCost && this.player.startDash(moveVec)) {
           this.battery.consume(this.battery.dashCost);
@@ -577,38 +648,27 @@
         }
       }
 
-      // Solenoid pulse (Space or click)
-      if (this.input.consumePress('Space') || Boolean(this.input.consumePointerPress())) {
+      // Solenoid pulse (Space)
+      if (this.input.consumeAction('pulse')) {
         this.audio.unlock();
-        if (this.player.pulseCooldown <= 0) {
-          if (this.battery.consume(this.battery.pulseCost)) {
-            this.player.pulseCooldown = 0.25;
-            this.pulses.push(new global.MagneticPulse(this.player.x, this.player.y, 125));
-            this.audio.playPulse();
-            this.spawnParticles(this.player.x, this.player.y, '#38bdf8', 10);
-          } else {
-            this.audio.playEmptyClick();
-            this.showToast('Battery depleted! Collect a cell or recharge.', 1.5);
-          }
+        this._activatePulse();
+      }
+
+      // Interact with PinLock terminal (E / Enter)
+      if (this.input.consumeAction('interact')) {
+        this.audio.unlock();
+        const dist = global.Collision.distance(this.player.x, this.player.y, this.pinLock.x, this.pinLock.y);
+        if (dist <= 74 && !this.pinLock.unlocked) {
+          if (this._tryOpenPinLock()) return;
         }
       }
 
-      // Interact with PinLock terminal (E)
-      if (this.input.consumePress(['KeyE', 'Enter'])) {
+      // Mouse click: interact with mechanical components (coils, pinlock, charge pads)
+      const clickPos = this.input.consumePointerPress();
+      if (clickPos) {
         this.audio.unlock();
-        const dist = global.Collision.distance(this.player.x, this.player.y, this.pinLock.x, this.pinLock.y);
-        if (dist <= 68 && !this.pinLock.unlocked) {
-          if (this.pinLock.isPowered(this.solenoids)) {
-            this.pinLock.open();
-            this.state = STATES.PINLOCK;
-            this.input.clearTransient();
-            return;
-          } else {
-            const rem = this.pinLock.getRemainingPower(this.solenoids);
-            this.audio.playEmptyClick();
-            this.showToast(`Energize ${rem} more coil${rem > 1 ? 's' : ''} first!`, 1.7);
-          }
-        }
+        this._handleComponentClick(clickPos.x, clickPos.y);
+        if (this.state === STATES.PINLOCK) return;
       }
 
       // Movement & collision resolution
@@ -1449,8 +1509,27 @@
 
       // PinLock terminal
       if (this.pinLock) {
-        const nearLock = global.Collision.distance(this.player.x, this.player.y, this.pinLock.x, this.pinLock.y) <= 72;
+        const nearLock = global.Collision.distance(this.player.x, this.player.y, this.pinLock.x, this.pinLock.y) <= 74;
         this.pinLock.drawTerminal(ctx, this.solenoids, nearLock, this.globalTime);
+      }
+
+      // Hover targeting reticle for clickable mechanical components
+      if (this.state === STATES.PLAYING) {
+        const mouse = this.input.getMousePos();
+        if (mouse.inside) {
+          const hovered = this._findMechanicalComponentAt(mouse.x, mouse.y);
+          if (hovered && (hovered.type === 'solenoid' || hovered.type === 'pinlock')) {
+            const e = hovered.entity;
+            ctx.save();
+            ctx.strokeStyle = 'rgba(103, 232, 249, 0.85)';
+            ctx.lineWidth = 1.8;
+            ctx.setLineDash([5, 4]);
+            ctx.beginPath();
+            ctx.arc(e.x, e.y, (e.radius || 22) + 8, 0, Math.PI * 2);
+            ctx.stroke();
+            ctx.restore();
+          }
+        }
       }
 
       // Expanding magnetic pulses
