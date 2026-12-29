@@ -7,6 +7,10 @@
 
   const STATES = {
     MENU: 'MENU',
+    LEVELS: 'LEVELS',
+    INSTRUCTIONS: 'INSTRUCTIONS',
+    SETTINGS: 'SETTINGS',
+    CREDITS: 'CREDITS',
     PLAYING: 'PLAYING',
     PINLOCK: 'PINLOCK',
     PAUSED: 'PAUSED',
@@ -14,6 +18,38 @@
     GAME_OVER: 'GAME_OVER',
     VICTORY: 'VICTORY'
   };
+
+  const MENU_STATES = new Set([
+    STATES.MENU,
+    STATES.LEVELS,
+    STATES.INSTRUCTIONS,
+    STATES.SETTINGS,
+    STATES.CREDITS
+  ]);
+
+  const STORAGE_KEYS = {
+    SETTINGS: 'solenoid_settings_v1',
+    RECORDS: 'solenoid_records_v1'
+  };
+
+  function safeReadJson(key, fallback) {
+    try {
+      if (!global.localStorage) return fallback;
+      const raw = global.localStorage.getItem(key);
+      return raw ? JSON.parse(raw) : fallback;
+    } catch (_err) {
+      return fallback;
+    }
+  }
+
+  function safeWriteJson(key, value) {
+    try {
+      if (!global.localStorage) return;
+      global.localStorage.setItem(key, JSON.stringify(value));
+    } catch (_err) {
+      // Ignore storage failures (e.g., restricted file:// contexts)
+    }
+  }
 
   class Game {
     constructor(canvas) {
@@ -38,8 +74,22 @@
       this.solenoids = [];
       this.pulses = [];
       this.particles = [];
+      this.abyssParticles = [];
       this.pinLock = null;
       this.exitZone = { x: 820, y: 220, w: 80, h: 100 };
+
+      // Persisted settings & sector records
+      const savedSettings = safeReadJson(STORAGE_KEYS.SETTINGS, {});
+      this.settings = {
+        muted: Boolean(savedSettings.muted),
+        volume: typeof savedSettings.volume === 'number' ? savedSettings.volume : 1.0,
+        particles: savedSettings.particles !== false,
+        shake: savedSettings.shake !== false
+      };
+      this.bestTimes = safeReadJson(STORAGE_KEYS.RECORDS, {});
+      this.audio.setMuted(this.settings.muted);
+      this.audio.setVolume(this.settings.volume);
+      this._initAbyssParticles();
 
       this.state = STATES.MENU;
       this.levelIndex = 0;
@@ -56,21 +106,87 @@
       this._running = false;
 
       this._bindUI();
+      this._syncSettingsUI();
       this.loadLevel(0, false);
       this.ui.setOverlay(STATES.MENU);
       this.syncHud();
+    }
+
+    _initAbyssParticles() {
+      this.abyssParticles = [];
+      for (let i = 0; i < 42; i++) {
+        this.abyssParticles.push({
+          x: Math.random() * this.width,
+          y: Math.random() * this.height,
+          r: 1 + Math.random() * 2.8,
+          vy: 12 + Math.random() * 26,
+          vx: (Math.random() - 0.5) * 10,
+          alpha: 0.16 + Math.random() * 0.42,
+          phase: Math.random() * Math.PI * 2
+        });
+      }
+    }
+
+    _saveSettings() {
+      this.settings.muted = this.audio.isMuted();
+      this.settings.volume = this.audio.getVolume();
+      safeWriteJson(STORAGE_KEYS.SETTINGS, this.settings);
+    }
+
+    _syncSettingsUI() {
+      const recordCount = Object.keys(this.bestTimes).length;
+      this.ui.syncSettings(
+        this.settings,
+        this.audio.isMuted(),
+        this.audio.getVolume(),
+        recordCount
+      );
+    }
+
+    _recordLevelBest(index, timeSec) {
+      const prev = this.bestTimes[index];
+      if (prev === undefined || timeSec < prev) {
+        this.bestTimes[index] = Math.floor(timeSec);
+        safeWriteJson(STORAGE_KEYS.RECORDS, this.bestTimes);
+        this._syncSettingsUI();
+      }
+    }
+
+    _openMenuSubpanel(state) {
+      this.audio.unlock();
+      this.audio.playUiClick();
+      if (state === STATES.LEVELS) {
+        this.ui.renderLevelSelect(this.levels, this.bestTimes);
+      } else if (state === STATES.SETTINGS) {
+        this._syncSettingsUI();
+      }
+      this.state = state;
+      this.ui.setOverlay(state);
     }
 
     _bindUI() {
       this.ui.bindActions({
         onStart: () => {
           this.audio.unlock();
+          this.audio.playUiClick();
           this.totalTime = 0;
           this.loadLevel(0, true);
           this.canvas.focus();
         },
+        onOpenLevels: () => this._openMenuSubpanel(STATES.LEVELS),
+        onOpenInstructions: () => this._openMenuSubpanel(STATES.INSTRUCTIONS),
+        onOpenSettings: () => this._openMenuSubpanel(STATES.SETTINGS),
+        onOpenCredits: () => this._openMenuSubpanel(STATES.CREDITS),
+        onSelectLevel: (idx) => {
+          this.audio.unlock();
+          this.audio.playUiClick();
+          this.totalTime = 0;
+          this.loadLevel(idx, true);
+          this.canvas.focus();
+        },
         onResume: () => {
           if (this.state === STATES.PAUSED) {
+            this.audio.playUiClick();
             this.state = this.pinLock && this.pinLock.active ? STATES.PINLOCK : STATES.PLAYING;
             this.ui.setOverlay(this.state);
             this.canvas.focus();
@@ -81,11 +197,13 @@
         },
         onRestart: () => {
           this.audio.unlock();
+          this.audio.playUiClick();
           this.loadLevel(this.levelIndex, true);
           this.canvas.focus();
         },
         onNextLevel: () => {
           this.audio.unlock();
+          this.audio.playUiClick();
           if (this.levelIndex + 1 < this.levels.length) {
             this.loadLevel(this.levelIndex + 1, true);
           } else {
@@ -98,14 +216,51 @@
           this.canvas.focus();
         },
         onMenu: () => {
+          this.audio.unlock();
+          this.audio.playUiClick();
           this.state = STATES.MENU;
-          this.loadLevel(0, false);
+          this.loadLevel(this.levelIndex, false);
           this.ui.setOverlay(STATES.MENU);
         },
         onToggleMute: () => {
           this.audio.unlock();
-          const muted = this.audio.toggleMute();
-          this.ui.setMuted(muted);
+          this.audio.toggleMute();
+          this._saveSettings();
+          this._syncSettingsUI();
+          if (!this.audio.isMuted()) {
+            this.audio.playUiClick();
+          }
+        },
+        onVolumeChange: (vol) => {
+          this.audio.unlock();
+          this.audio.setVolume(vol);
+          if (vol > 0 && this.audio.isMuted()) {
+            this.audio.setMuted(false);
+          }
+          this._saveSettings();
+          this._syncSettingsUI();
+        },
+        onToggleParticles: () => {
+          this.audio.unlock();
+          this.settings.particles = !this.settings.particles;
+          this._saveSettings();
+          this._syncSettingsUI();
+          this.audio.playUiClick();
+        },
+        onToggleShake: () => {
+          this.audio.unlock();
+          this.settings.shake = !this.settings.shake;
+          this._saveSettings();
+          this._syncSettingsUI();
+          this.audio.playUiClick();
+        },
+        onResetRecords: () => {
+          this.audio.unlock();
+          this.bestTimes = {};
+          safeWriteJson(STORAGE_KEYS.RECORDS, this.bestTimes);
+          this.ui.renderLevelSelect(this.levels, this.bestTimes);
+          this._syncSettingsUI();
+          this.audio.playUiClick();
         }
       });
     }
@@ -154,6 +309,7 @@
     }
 
     triggerShake(strength = 6, duration = 0.22) {
+      if (!this.settings.shake) return;
       this.shakeStrength = Math.max(this.shakeStrength, strength);
       this.shakeTimer = Math.max(this.shakeTimer, duration);
     }
@@ -201,7 +357,9 @@
     _handleGlobalShortcuts() {
       if (this.input.consumePress('KeyM')) {
         this.audio.unlock();
-        this.ui.setMuted(this.audio.toggleMute());
+        this.audio.toggleMute();
+        this._saveSettings();
+        this._syncSettingsUI();
       }
       if (this.input.consumePress('KeyP')) {
         this.togglePause();
@@ -214,15 +372,41 @@
         if (this.state === STATES.PINLOCK) {
           this.pinLock.close();
           this.state = STATES.PLAYING;
+        } else if (
+          this.state === STATES.LEVELS ||
+          this.state === STATES.INSTRUCTIONS ||
+          this.state === STATES.SETTINGS ||
+          this.state === STATES.CREDITS
+        ) {
+          this.audio.playUiClick();
+          this.state = STATES.MENU;
+          this.ui.setOverlay(STATES.MENU);
         } else if (this.state === STATES.PLAYING || this.state === STATES.PAUSED) {
           this.togglePause();
         }
       }
       if (this.state === STATES.MENU && this.input.consumePress(['Enter', 'Space'])) {
         this.audio.unlock();
+        this.audio.playUiClick();
         this.totalTime = 0;
         this.loadLevel(0, true);
         this.canvas.focus();
+      }
+    }
+
+    _updateAbyssParticles(dt) {
+      if (!this.settings.particles) return;
+      for (let i = 0; i < this.abyssParticles.length; i++) {
+        const p = this.abyssParticles[i];
+        p.phase += dt * 1.4;
+        p.y -= p.vy * dt;
+        p.x += (p.vx + Math.sin(p.phase) * 8) * dt;
+        if (p.y < -8) {
+          p.y = this.height + 8;
+          p.x = Math.random() * this.width;
+        }
+        if (p.x < -8) p.x = this.width + 8;
+        if (p.x > this.width + 8) p.x = -8;
       }
     }
 
@@ -238,8 +422,9 @@
         this.toastTimer = Math.max(0, this.toastTimer - dt);
       }
 
-      // Update decorative background simulation even on menu screen
-      if (this.state === STATES.MENU) {
+      // Live abyssal underwater simulation behind Menu & sub-panels
+      if (MENU_STATES.has(this.state)) {
+        this._updateAbyssParticles(dt);
         this.obstacles.update(dt, this.solenoids, this.pinLock);
         for (let i = 0; i < this.solenoids.length; i++) {
           this.solenoids[i].update(dt);
@@ -386,6 +571,7 @@
 
       // Check exit airlock completion
       if (this.pinLock.unlocked && global.Collision.pointInRect(this.player.x, this.player.y, this.exitZone)) {
+        this._recordLevelBest(this.levelIndex, this.levelTime);
         this.totalTime += this.levelTime;
         this.audio.playLevelComplete();
         this.spawnParticles(this.player.x, this.player.y, '#4ade80', 26);
@@ -553,8 +739,81 @@
       ctx.restore();
     }
 
+    _drawAbyssBackdrop(ctx) {
+      // Deep oceanic trench gradient
+      const bg = ctx.createLinearGradient(0, 0, 0, this.height);
+      bg.addColorStop(0, '#041a30');
+      bg.addColorStop(0.45, '#031222');
+      bg.addColorStop(1, '#01070f');
+      ctx.fillStyle = bg;
+      ctx.fillRect(0, 0, this.width, this.height);
+
+      // Subtle submarine ridge silhouettes along the abyssal floor
+      ctx.save();
+      ctx.fillStyle = 'rgba(2, 11, 22, 0.9)';
+      ctx.beginPath();
+      ctx.moveTo(0, this.height);
+      ctx.lineTo(0, 425);
+      ctx.lineTo(130, 392);
+      ctx.lineTo(265, 438);
+      ctx.lineTo(420, 378);
+      ctx.lineTo(590, 432);
+      ctx.lineTo(745, 385);
+      ctx.lineTo(880, 428);
+      ctx.lineTo(this.width, 405);
+      ctx.lineTo(this.width, this.height);
+      ctx.closePath();
+      ctx.fill();
+
+      // Subtle concentric sonar rings centered behind menu
+      const cx = this.width / 2;
+      const cy = this.height / 2;
+      ctx.strokeStyle = 'rgba(34, 211, 238, 0.08)';
+      ctx.lineWidth = 1.2;
+      for (let r = 110; r <= 370; r += 85) {
+        ctx.beginPath();
+        ctx.arc(cx, cy, r, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+
+      // Crosshair hairlines
+      ctx.strokeStyle = 'rgba(56, 189, 248, 0.05)';
+      ctx.beginPath();
+      ctx.moveTo(cx, 20);
+      ctx.lineTo(cx, this.height - 20);
+      ctx.moveTo(40, cy);
+      ctx.lineTo(this.width - 40, cy);
+      ctx.stroke();
+
+      // Expanding gentle sonar ping
+      const pingR = ((this.globalTime * 55) % 420);
+      const pingA = Math.max(0, 1 - pingR / 420) * 0.22;
+      ctx.strokeStyle = `rgba(103, 232, 249, ${pingA})`;
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(cx, cy, pingR, 0, Math.PI * 2);
+      ctx.stroke();
+
+      // Subtle drifting underwater bubbles & glowing cyan motes
+      if (this.settings.particles) {
+        for (let i = 0; i < this.abyssParticles.length; i++) {
+          const p = this.abyssParticles[i];
+          ctx.fillStyle = `rgba(125, 211, 252, ${p.alpha})`;
+          ctx.beginPath();
+          ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+      ctx.restore();
+    }
+
     render() {
       const ctx = this.ctx;
+      if (MENU_STATES.has(this.state)) {
+        this._drawAbyssBackdrop(ctx);
+        return;
+      }
+
       ctx.save();
 
       if (this.shakeTimer > 0) {

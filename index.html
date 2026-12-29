@@ -53,20 +53,248 @@
       <canvas id="gameCanvas" width="960" height="540" tabindex="0" aria-label="Solenoid game canvas"></canvas>
 
       <!-- Title / Start Overlay -->
-      <section class="overlay" id="overlayMenu" aria-label="Title screen">
-        <div class="overlay-card">
-          <div class="badge">FACILITY BREACH SIM</div>
-          <h1 class="title">SOLENOID</h1>
-          <p class="subtitle">
-            Energize electromagnetic coils, drain and recharge battery cells, align the pin-tumbler locks, and escape each sector.
-          </p>
-          <div class="controls-grid">
-            <div><kbd>WASD</kbd> / <kbd>Arrows</kbd> Move</div>
-            <div><kbd>Space</kbd> Solenoid Pulse</div>
-            <div><kbd>E</kbd> Interact / Lock</div>
-            <div><kbd>Shift</kbd> Magnetic Dash</div>
+      <section class="overlay overlay-menu" id="overlayMenu" aria-label="Title screen">
+        <div class="abyss-fx" aria-hidden="true">
+          <div class="god-rays"></div>
+          <div class="sonar-sweep"></div>
+          <div class="ambient-particles" id="menuParticles"></div>
+        </div>
+
+        <div class="sub-frame" role="region" aria-label="Submarine Command Menu">
+          <!-- Riveted corners -->
+          <span class="rivet rivet-tl" aria-hidden="true"></span>
+          <span class="rivet rivet-tr" aria-hidden="true"></span>
+          <span class="rivet rivet-bl" aria-hidden="true"></span>
+          <span class="rivet rivet-br" aria-hidden="true"></span>
+
+          <div class="sub-telemetry" aria-hidden="true">
+            <span class="tel-item"><span class="tel-dot"></span>DEPTH 2,400M</span>
+            <span class="tel-item">PRESSURE 240 ATM</span>
+            <span class="tel-item">SONAR ONLINE</span>
           </div>
-          <button class="primary-btn" id="btnStart" type="button">PLAY</button>
+
+          <div class="title-block">
+            <div class="badge sub-badge">BATHYSCAPHE UNIT // MK-IV</div>
+            <h1 class="title abyss-title">SOLENOID</h1>
+            <p class="title-tagline">ABYSSAL ELECTROMAGNETIC LOCKBREAKER</p>
+          </div>
+
+          <nav class="menu-nav" aria-label="Main menu">
+            <button class="sub-btn sub-btn-primary" id="btnStart" type="button">
+              <span class="btn-led" aria-hidden="true"></span>
+              <span class="btn-icon" aria-hidden="true">▶</span>
+              <span class="btn-text">START GAME</span>
+              <span class="btn-code" aria-hidden="true">01</span>
+            </button>
+
+            <div class="menu-nav-grid">
+              <button class="sub-btn" id="btnLevels" type="button">
+                <span class="btn-led" aria-hidden="true"></span>
+                <span class="btn-icon" aria-hidden="true">◈</span>
+                <span class="btn-text">LEVEL SELECT</span>
+                <span class="btn-code" aria-hidden="true">02</span>
+              </button>
+
+              <button class="sub-btn" id="btnInstructions" type="button">
+                <span class="btn-led" aria-hidden="true"></span>
+                <span class="btn-icon" aria-hidden="true">?</span>
+                <span class="btn-text">INSTRUCTIONS</span>
+                <span class="btn-code" aria-hidden="true">03</span>
+              </button>
+
+              <button class="sub-btn" id="btnSettings" type="button">
+                <span class="btn-led" aria-hidden="true"></span>
+                <span class="btn-icon" aria-hidden="true">⚙</span>
+                <span class="btn-text">SETTINGS</span>
+                <span class="btn-code" aria-hidden="true">04</span>
+              </button>
+
+              <button class="sub-btn" id="btnCredits" type="button">
+                <span class="btn-led" aria-hidden="true"></span>
+                <span class="btn-icon" aria-hidden="true">✦</span>
+                <span class="btn-text">CREDITS</span>
+                <span class="btn-code" aria-hidden="true">05</span>
+              </button>
+            </div>
+          </nav>
+
+          <div class="sub-footer-bar" aria-hidden="true">
+            <span>ENTER / SPACE TO LAUNCH</span>
+            <span class="sub-status-ok">● REACTOR NOMINAL</span>
+          </div>
+        </div>
+      </section>
+
+      <!-- Level Selection Overlay -->
+      <section class="overlay overlay-subpanel hidden" id="overlayLevels" aria-label="Level selection">
+        <div class="sub-frame sub-panel">
+          <span class="rivet rivet-tl" aria-hidden="true"></span>
+          <span class="rivet rivet-tr" aria-hidden="true"></span>
+          <span class="rivet rivet-bl" aria-hidden="true"></span>
+          <span class="rivet rivet-br" aria-hidden="true"></span>
+
+          <div class="panel-header">
+            <div>
+              <div class="badge sub-badge">DIVE DECK</div>
+              <h2 class="overlay-heading abyss-heading">LEVEL SELECTION</h2>
+            </div>
+            <button class="sub-btn sub-btn-sm" id="btnLevelsBack" type="button">
+              <span class="btn-text">← BACK</span>
+            </button>
+          </div>
+
+          <div class="level-grid" id="levelSelectGrid"></div>
+        </div>
+      </section>
+
+      <!-- Instructions Overlay -->
+      <section class="overlay overlay-subpanel hidden" id="overlayInstructions" aria-label="Instructions">
+        <div class="sub-frame sub-panel">
+          <span class="rivet rivet-tl" aria-hidden="true"></span>
+          <span class="rivet rivet-tr" aria-hidden="true"></span>
+          <span class="rivet rivet-bl" aria-hidden="true"></span>
+          <span class="rivet rivet-br" aria-hidden="true"></span>
+
+          <div class="panel-header">
+            <div>
+              <div class="badge sub-badge">FIELD MANUAL</div>
+              <h2 class="overlay-heading abyss-heading">INSTRUCTIONS</h2>
+            </div>
+            <button class="sub-btn sub-btn-sm" id="btnInstructionsBack" type="button">
+              <span class="btn-text">← BACK</span>
+            </button>
+          </div>
+
+          <div class="manual-layout">
+            <div class="manual-box">
+              <h3 class="manual-title">CONTROLS</h3>
+              <div class="controls-list">
+                <div><kbd>WASD</kbd> / <kbd>Arrows</kbd><span>Pilot diver unit</span></div>
+                <div><kbd>Space</kbd> / <kbd>Click</kbd><span>Emit solenoid pulse</span></div>
+                <div><kbd>E</kbd> / <kbd>Enter</kbd><span>Interface with pin lock</span></div>
+                <div><kbd>Shift</kbd> / <kbd>Q</kbd><span>Magnetic thruster dash</span></div>
+                <div><kbd>P</kbd> / <kbd>Esc</kbd><span>Pause / close panel</span></div>
+                <div><kbd>R</kbd> · <kbd>M</kbd><span>Restart sector · Mute</span></div>
+              </div>
+            </div>
+
+            <div class="manual-box">
+              <h3 class="manual-title">MISSION PROTOCOL</h3>
+              <ol class="protocol-list">
+                <li><strong>Power the Coils:</strong> Pulse nearby amber solenoids to energize linked lasers and lock terminals.</li>
+                <li><strong>Manage Charge:</strong> Collect glowing battery cells or stand on <code>CHG</code> pads to recharge reserves.</li>
+                <li><strong>Crack the Lock:</strong> Press <kbd>E</kbd> at the powered lock console, then align every pin inside the green shear line.</li>
+                <li><strong>Evade Hazards:</strong> Dodge security drones, active lasers, and cycling shock floor relays to reach the Exit Airlock.</li>
+              </ol>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Settings Overlay -->
+      <section class="overlay overlay-subpanel hidden" id="overlaySettings" aria-label="Settings">
+        <div class="sub-frame sub-panel compact-panel">
+          <span class="rivet rivet-tl" aria-hidden="true"></span>
+          <span class="rivet rivet-tr" aria-hidden="true"></span>
+          <span class="rivet rivet-bl" aria-hidden="true"></span>
+          <span class="rivet rivet-br" aria-hidden="true"></span>
+
+          <div class="panel-header">
+            <div>
+              <div class="badge sub-badge">SYSTEMS CALIBRATION</div>
+              <h2 class="overlay-heading abyss-heading">SETTINGS</h2>
+            </div>
+            <button class="sub-btn sub-btn-sm" id="btnSettingsBack" type="button">
+              <span class="btn-text">← BACK</span>
+            </button>
+          </div>
+
+          <div class="settings-list">
+            <div class="setting-row">
+              <div class="setting-info">
+                <span class="setting-label">Audio Output</span>
+                <span class="setting-desc">Enable synthesized sonar &amp; mechanical SFX</span>
+              </div>
+              <button class="toggle-btn" id="settingMute" type="button" aria-pressed="false">ON</button>
+            </div>
+
+            <div class="setting-row">
+              <div class="setting-info">
+                <span class="setting-label">Master Volume</span>
+                <span class="setting-desc">Adjust output gain (<span id="settingVolumeVal">100%</span>)</span>
+              </div>
+              <input class="sub-slider" id="settingVolume" type="range" min="0" max="100" step="5" value="100" aria-label="Master Volume" />
+            </div>
+
+            <div class="setting-row">
+              <div class="setting-info">
+                <span class="setting-label">Underwater Particles</span>
+                <span class="setting-desc">Ambient abyssal bubbles &amp; plankton drift</span>
+              </div>
+              <button class="toggle-btn active" id="settingParticles" type="button" aria-pressed="true">ON</button>
+            </div>
+
+            <div class="setting-row">
+              <div class="setting-info">
+                <span class="setting-label">Hull Screen Shake</span>
+                <span class="setting-desc">Impact feedback on pulses &amp; hazards</span>
+              </div>
+              <button class="toggle-btn active" id="settingShake" type="button" aria-pressed="true">ON</button>
+            </div>
+
+            <div class="setting-row">
+              <div class="setting-info">
+                <span class="setting-label">Saved Records</span>
+                <span class="setting-desc" id="settingRecordsInfo">Clear stored best sector times</span>
+              </div>
+              <button class="sub-btn sub-btn-danger sub-btn-sm" id="settingResetRecords" type="button">
+                <span class="btn-text">RESET</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Credits Overlay -->
+      <section class="overlay overlay-subpanel hidden" id="overlayCredits" aria-label="Credits">
+        <div class="sub-frame sub-panel compact-panel">
+          <span class="rivet rivet-tl" aria-hidden="true"></span>
+          <span class="rivet rivet-tr" aria-hidden="true"></span>
+          <span class="rivet rivet-bl" aria-hidden="true"></span>
+          <span class="rivet rivet-br" aria-hidden="true"></span>
+
+          <div class="panel-header">
+            <div>
+              <div class="badge sub-badge">VESSEL MANIFEST</div>
+              <h2 class="overlay-heading abyss-heading">CREDITS</h2>
+            </div>
+            <button class="sub-btn sub-btn-sm" id="btnCreditsBack" type="button">
+              <span class="btn-text">← BACK</span>
+            </button>
+          </div>
+
+          <div class="credits-grid">
+            <div class="credit-item">
+              <span class="hud-label">GAME CONCEPT &amp; DESIGN</span>
+              <span class="credit-name">Solenoid Interactive</span>
+            </div>
+            <div class="credit-item">
+              <span class="hud-label">ENGINE &amp; RENDERING</span>
+              <span class="credit-name">HTML5 Canvas 2D · Vanilla JS</span>
+            </div>
+            <div class="credit-item">
+              <span class="hud-label">ACOUSTIC SYNTHESIS</span>
+              <span class="credit-name">Procedural Web Audio API</span>
+            </div>
+            <div class="credit-item">
+              <span class="hud-label">INTERFACE THEME</span>
+              <span class="credit-name">Abyssal MK-IV Submarine Console</span>
+            </div>
+          </div>
+
+          <p class="credits-note">
+            Built with zero external dependencies. Runs offline directly in any modern browser.
+          </p>
         </div>
       </section>
 

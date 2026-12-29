@@ -10,6 +10,7 @@
     constructor() {
       this.ctx = null;
       this.muted = false;
+      this.volume = 1.0;
       this.unlocked = false;
     }
 
@@ -32,6 +33,11 @@
       }
     }
 
+    setMuted(muted) {
+      this.muted = Boolean(muted);
+      return this.muted;
+    }
+
     toggleMute() {
       this.muted = !this.muted;
       return this.muted;
@@ -41,14 +47,24 @@
       return this.muted;
     }
 
+    setVolume(value) {
+      this.volume = Math.max(0, Math.min(1, Number(value)));
+      return this.volume;
+    }
+
+    getVolume() {
+      return this.volume;
+    }
+
     _playTone(opts) {
-      if (this.muted || !this.ctx) {
+      if (this.muted || this.volume <= 0 || !this.ctx) {
         return;
       }
       try {
         const now = this.ctx.currentTime + (opts.delay || 0);
         const osc = this.ctx.createOscillator();
         const gain = this.ctx.createGain();
+        const peak = (opts.volume || 0.1) * this.volume;
         osc.type = opts.type || 'sine';
         osc.frequency.setValueAtTime(opts.freq, now);
         if (opts.freqEnd !== undefined) {
@@ -58,7 +74,7 @@
           );
         }
         gain.gain.setValueAtTime(0.0001, now);
-        gain.gain.linearRampToValueAtTime(opts.volume || 0.1, now + 0.012);
+        gain.gain.linearRampToValueAtTime(peak, now + 0.012);
         gain.gain.exponentialRampToValueAtTime(0.0001, now + opts.duration);
 
         osc.connect(gain);
@@ -68,6 +84,10 @@
       } catch (_err) {
         // Ignore transient Web Audio errors
       }
+    }
+
+    playUiClick() {
+      this._playTone({ type: 'triangle', freq: 520, freqEnd: 780, duration: 0.055, volume: 0.07 });
     }
 
     playPulse() {
