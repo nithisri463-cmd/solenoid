@@ -516,6 +516,38 @@
       return null;
     }
 
+    _handleBallastResult(res) {
+      if (!res || !res.node) return;
+      const node = res.node;
+      if (res.outcome === 'completed') {
+        this.audio.playLockOpen();
+        this.spawnParticles(this.ballast.x, this.ballast.y, '#4ade80', 22);
+        this.spawnParticles(node.x, node.y, '#4ade80', 14);
+        this.triggerShake(4.5, 0.2);
+        this.showToast('BALLAST SYNCED! Mechanism engaged.', 1.8);
+      } else if (res.outcome === 'success') {
+        this.audio.playPinClick(true);
+        this.spawnParticles(node.x, node.y, '#4ade80', 14);
+        this.triggerShake(2.5, 0.1);
+        this.showToast(
+          `SYNC HIT! (${this.ballast.sequenceIndex}/${this.ballast.sequence.length})`,
+          1.2
+        );
+      } else if (res.outcome === 'wrong_timing') {
+        this.audio.playPinClick(false);
+        this.spawnParticles(node.x, node.y, '#ef4444', 12);
+        this.triggerShake(4, 0.16);
+        this.showToast('OFF-BEAT! Pulse when marker is in the green zone.', 1.5);
+      } else if (res.outcome === 'wrong_node') {
+        this.audio.playPinClick(false);
+        this.spawnParticles(node.x, node.y, '#f59e0b', 12);
+        this.triggerShake(3.5, 0.15);
+        this.showToast(`WRONG NODE! Pulse NODE ${res.expectedKey} next.`, 1.5);
+      } else if (res.outcome === 'cooldown') {
+        this.audio.playEmptyClick();
+      }
+    }
+
     _handleComponentClick(x, y) {
       const target = this._findMechanicalComponentAt(x, y);
       if (!target) return;
@@ -545,12 +577,8 @@
           return;
         }
         if (this._activatePulse(node.id)) {
-          if (node.toggle()) {
-            this.audio.playSolenoidToggle(node.active);
-            this.spawnParticles(node.x, node.y, node.active ? '#22d3ee' : '#fbbf24', 16);
-            this.triggerShake(3.2, 0.14);
-            this.showToast(`${node.label} PLUNGER ${node.active ? 'ACTIVE' : 'INACTIVE'}`, 1.2);
-          }
+          const res = this.ballast.attemptNodeActivation(node);
+          this._handleBallastResult(res);
         }
       } else if (target.type === 'pad') {
         this.showToast('Stand on CHG pad to recharge battery.', 1.4);
@@ -740,13 +768,9 @@
           }
         }
         if (this.ballast) {
-          const changedNodes = this.ballast.hitByPulse(pulse);
-          for (let n = 0; n < changedNodes.length; n++) {
-            const node = changedNodes[n];
-            this.audio.playSolenoidToggle(node.active);
-            this.spawnParticles(node.x, node.y, node.active ? '#22d3ee' : '#fbbf24', 14);
-            this.triggerShake(3, 0.12);
-            this.showToast(`${node.label} ${node.active ? 'ACTIVE' : 'INACTIVE'}`, 1.2);
+          const results = this.ballast.hitByPulse(pulse);
+          for (let n = 0; n < results.length; n++) {
+            this._handleBallastResult(results[n]);
           }
         }
         if (!pulse.active) {
