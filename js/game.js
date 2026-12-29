@@ -72,6 +72,7 @@
       this.ui = new global.UIController();
 
       this.solenoids = [];
+      this.ballast = null;
       this.pulses = [];
       this.particles = [];
       this.abyssParticles = [];
@@ -330,6 +331,9 @@
       this.player.reset(data.spawn.x, data.spawn.y, data.maxHp || 3);
       this.battery.reset(100, data.startCharge, data.batteries, data.rechargePads);
       this.solenoids = (data.solenoids || []).map((s) => new global.Solenoid(s));
+      this.ballast = data.ballastAssembly
+        ? new global.ChamberBallastSolenoid(data.ballastAssembly)
+        : null;
       this.pinLock = new global.PinLock(data.pinLock);
       this.obstacles.reset(data);
       this.exitZone = Object.assign({}, data.exit);
@@ -470,13 +474,13 @@
         this.showToast('Move closer to Pin Lock!', 1.4);
         return false;
       }
-      if (this.pinLock.isPowered(this.solenoids)) {
+      if (this.pinLock.isPowered(this.solenoids, this.ballast)) {
         this.pinLock.open();
         this.state = STATES.PINLOCK;
         this.input.clearTransient();
         return true;
       }
-      const rem = this.pinLock.getRemainingPower(this.solenoids);
+      const rem = this.pinLock.getRemainingPower(this.solenoids, this.ballast);
       this.audio.playEmptyClick();
       this.showToast(`Energize ${rem} more coil${rem > 1 ? 's' : ''} first!`, 1.7);
       return false;
@@ -490,6 +494,15 @@
         const sol = this.solenoids[i];
         if (global.Collision.distance(x, y, sol.x, sol.y) <= 32) {
           return { type: 'solenoid', entity: sol };
+        }
+      }
+      if (this.ballast) {
+        const nodes = this.ballast.getNodes();
+        for (let i = 0; i < nodes.length; i++) {
+          const node = nodes[i];
+          if (global.Collision.distance(x, y, node.x, node.y) <= 32) {
+            return { type: 'ballastNode', entity: node };
+          }
         }
       }
       for (let i = 0; i < this.battery.pads.length; i++) {
@@ -515,6 +528,15 @@
         } else {
           this.audio.playEmptyClick();
           this.showToast(`Move closer to ${sol.label} to interact!`, 1.4);
+        }
+      } else if (target.type === 'ballastNode') {
+        const node = target.entity;
+        const dist = global.Collision.distance(this.player.x, this.player.y, node.x, node.y);
+        if (dist <= 125) {
+          this._activatePulse();
+        } else {
+          this.audio.playEmptyClick();
+          this.showToast(`Move closer to ${node.label} to interact!`, 1.4);
         }
       } else if (target.type === 'pad') {
         this.showToast('Stand on CHG pad to recharge battery.', 1.4);
@@ -684,7 +706,7 @@
         this.spawnParticles(this.player.x, this.player.y, '#38bdf8', 1);
       }
 
-      // Update pulses & check solenoid hits
+      // Update pulses & check solenoid / ballast node hits
       for (let i = this.pulses.length - 1; i >= 0; i--) {
         const pulse = this.pulses[i];
         pulse.update(dt);
@@ -703,16 +725,29 @@
             }
           }
         }
+        if (this.ballast) {
+          const changedNodes = this.ballast.hitByPulse(pulse);
+          for (let n = 0; n < changedNodes.length; n++) {
+            const node = changedNodes[n];
+            this.audio.playSolenoidToggle(node.active);
+            this.spawnParticles(node.x, node.y, node.active ? '#22d3ee' : '#fbbf24', 14);
+            this.triggerShake(3, 0.12);
+            this.showToast(`${node.label} ${node.active ? 'ACTIVE' : 'INACTIVE'}`, 1.2);
+          }
+        }
         if (!pulse.active) {
           this.pulses.splice(i, 1);
         }
       }
 
-      // Update solenoids & world obstacles
+      // Update solenoids, ballast assembly & world obstacles
       for (let i = 0; i < this.solenoids.length; i++) {
         this.solenoids[i].update(dt);
       }
-      this.obstacles.update(dt, this.solenoids, this.pinLock);
+      if (this.ballast) {
+        this.ballast.update(dt);
+      }
+      this.obstacles.update(dt, this.solenoids, this.pinLock, this.ballast);
 
       // Check hazards
       const hazard = this.obstacles.checkHazards(this.player);
@@ -776,7 +811,7 @@
       const poweredCoils = this.solenoids.filter((s) => s.powered).length;
       const lockState = this.pinLock.unlocked
         ? 'OPEN'
-        : this.pinLock.isPowered(this.solenoids)
+        : this.pinLock.isPowered(this.solenoids, this.ballast)
           ? 'READY'
           : 'SEALED';
       this.ui.updateHud({
@@ -853,6 +888,32 @@
           ctx.beginPath();
           ctx.moveTo(sol.x, sol.y);
           ctx.lineTo(dest.x, sol.y);
+          ctx.lineTo(dest.x, dest.y);
+          ctx.stroke();
+          ctx.restore();
+        }
+      }
+
+      // Main Chamber-Ballast Solenoid trace to targets
+      if (this.ballast) {
+        const bColor = this.ballast.engaged
+          ? 'rgba(34, 197, 94, 0.6)'
+          : 'rgba(56, 189, 248, 0.28)';
+        for (let t = 0; t < this.ballast.targets.length; t++) {
+          const targetId = this.ballast.targets[t];
+          let dest = null;
+          if (this.pinLock && this.pinLock.id === targetId) {
+            dest = { x: this.pinLock.x, y: this.pinLock.y };
+          }
+          if (!dest) continue;
+          ctx.save();
+          ctx.strokeStyle = bColor;
+          ctx.lineWidth = this.ballast.engaged ? 2.5 : 1.5;
+          ctx.setLineDash([8, 6]);
+          ctx.lineDashOffset = this.ballast.engaged ? -this.globalTime * 28 : 0;
+          ctx.beginPath();
+          ctx.moveTo(this.ballast.x, this.ballast.y);
+          ctx.lineTo(dest.x, this.ballast.y);
           ctx.lineTo(dest.x, dest.y);
           ctx.stroke();
           ctx.restore();
@@ -1507,10 +1568,15 @@
         sol.draw(ctx, near);
       }
 
+      // Main Chamber-Ballast Solenoid assembly (Node A + Node B + chamber)
+      if (this.ballast) {
+        this.ballast.draw(ctx, this.player, this.globalTime);
+      }
+
       // PinLock terminal
       if (this.pinLock) {
         const nearLock = global.Collision.distance(this.player.x, this.player.y, this.pinLock.x, this.pinLock.y) <= 74;
-        this.pinLock.drawTerminal(ctx, this.solenoids, nearLock, this.globalTime);
+        this.pinLock.drawTerminal(ctx, this.solenoids, nearLock, this.globalTime, this.ballast);
       }
 
       // Hover targeting reticle for clickable mechanical components
@@ -1518,7 +1584,7 @@
         const mouse = this.input.getMousePos();
         if (mouse.inside) {
           const hovered = this._findMechanicalComponentAt(mouse.x, mouse.y);
-          if (hovered && (hovered.type === 'solenoid' || hovered.type === 'pinlock')) {
+          if (hovered && (hovered.type === 'solenoid' || hovered.type === 'pinlock' || hovered.type === 'ballastNode')) {
             const e = hovered.entity;
             ctx.save();
             ctx.strokeStyle = 'rgba(103, 232, 249, 0.85)';

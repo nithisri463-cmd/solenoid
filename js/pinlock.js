@@ -42,9 +42,13 @@
       this.feedbackType = 'none';
     }
 
-    isPowered(solenoids) {
+    isPowered(solenoids, ballast = null) {
       for (let i = 0; i < this.requiredSolenoids.length; i++) {
         const id = this.requiredSolenoids[i];
+        if (ballast && ballast.id === id) {
+          if (!ballast.engaged) return false;
+          continue;
+        }
         const found = solenoids.find((s) => s.id === id);
         if (!found || !found.powered) {
           return false;
@@ -53,10 +57,14 @@
       return true;
     }
 
-    getRemainingPower(solenoids) {
+    getRemainingPower(solenoids, ballast = null) {
       let remaining = 0;
       for (let i = 0; i < this.requiredSolenoids.length; i++) {
         const id = this.requiredSolenoids[i];
+        if (ballast && ballast.id === id) {
+          if (!ballast.engaged) remaining++;
+          continue;
+        }
         const found = solenoids.find((s) => s.id === id);
         if (!found || !found.powered) {
           remaining++;
@@ -143,8 +151,8 @@
       return false;
     }
 
-    drawTerminal(ctx, solenoids, playerNear, time) {
-      const powered = this.isPowered(solenoids);
+    drawTerminal(ctx, solenoids, playerNear, time, ballast = null) {
+      const powered = this.isPowered(solenoids, ballast);
       const pulse = 0.5 + 0.5 * Math.sin(time * 4.5);
 
       ctx.save();
@@ -199,7 +207,7 @@
 
       if (playerNear && !this.unlocked) {
         ctx.fillStyle = powered ? '#e0f2fe' : '#fecaca';
-        const rem = this.getRemainingPower(solenoids);
+        const rem = this.getRemainingPower(solenoids, ballast);
         ctx.fillText(powered ? '[E] CRACK' : `NEED ${rem} COIL${rem > 1 ? 'S' : ''}`, this.x, this.y - 28);
       }
 

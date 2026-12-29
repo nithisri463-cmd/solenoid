@@ -69,12 +69,16 @@
       }));
     }
 
-    _areRequirementsMet(reqIds, solenoids, pinLock) {
+    _areRequirementsMet(reqIds, solenoids, pinLock, ballast = null) {
       if (!reqIds || reqIds.length === 0) return false;
       for (let i = 0; i < reqIds.length; i++) {
         const id = reqIds[i];
         if (pinLock && pinLock.id === id) {
           if (!pinLock.unlocked) return false;
+          continue;
+        }
+        if (ballast && ballast.id === id) {
+          if (!ballast.engaged) return false;
           continue;
         }
         const sol = solenoids.find((s) => s.id === id);
@@ -83,11 +87,11 @@
       return true;
     }
 
-    update(dt, solenoids, pinLock) {
+    update(dt, solenoids, pinLock, ballast = null) {
       // Gates
       for (let i = 0; i < this.gates.length; i++) {
         const g = this.gates[i];
-        g.isOpen = this._areRequirementsMet(g.openWhen, solenoids, pinLock);
+        g.isOpen = this._areRequirementsMet(g.openWhen, solenoids, pinLock, ballast);
         const target = g.isOpen ? 1 : 0;
         g.openProgress += (target - g.openProgress) * Math.min(1, dt * 8);
       }
@@ -96,7 +100,7 @@
       for (let i = 0; i < this.lasers.length; i++) {
         const l = this.lasers[i];
         l.phase += dt * 14;
-        const disabled = this._areRequirementsMet(l.disableWhen, solenoids, pinLock);
+        const disabled = this._areRequirementsMet(l.disableWhen, solenoids, pinLock, ballast);
         l.active = !disabled;
       }
 

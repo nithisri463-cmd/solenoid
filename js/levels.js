@@ -37,6 +37,14 @@
       solenoids: [
         { id: 'c1', label: 'C1', x: 220, y: 135, powered: false, targets: ['l1', 'mainLock'] }
       ],
+      ballastAssembly: {
+        id: 'ballastMain',
+        x: 590,
+        y: 88,
+        targets: ['mainLock'],
+        nodeA: { x: 540, y: 165, label: 'NODE A', active: false },
+        nodeB: { x: 645, y: 165, label: 'NODE B', active: false }
+      },
       lasers: [
         { id: 'l1', x: 345, y: 210, w: 12, h: 120, disableWhen: ['c1'] }
       ],
@@ -48,7 +56,7 @@
         x: 625,
         y: 270,
         pinCount: 3,
-        requiredSolenoids: ['c1'],
+        requiredSolenoids: ['c1', 'ballastMain'],
         targetGateId: 'exitGate'
       },
       batteries: [
@@ -83,6 +91,14 @@
         { id: 'c1', label: 'C1', x: 445, y: 108, powered: false, targets: ['l1', 'mainLock'] },
         { id: 'c2', label: 'C2', x: 445, y: 432, powered: false, targets: ['mainLock'] }
       ],
+      ballastAssembly: {
+        id: 'ballastMain',
+        x: 680,
+        y: 86,
+        targets: ['mainLock'],
+        nodeA: { x: 642, y: 162, label: 'NODE A', active: false },
+        nodeB: { x: 718, y: 162, label: 'NODE B', active: false }
+      },
       lasers: [
         { id: 'l1', x: 530, y: 305, w: 12, h: 215, disableWhen: ['c1'] }
       ],
@@ -94,7 +110,7 @@
         x: 682,
         y: 270,
         pinCount: 4,
-        requiredSolenoids: ['c1', 'c2'],
+        requiredSolenoids: ['c1', 'c2', 'ballastMain'],
         targetGateId: 'exitGate'
       },
       batteries: [
@@ -142,6 +158,14 @@
         { id: 'c2', label: 'C2', x: 472, y: 445, powered: false, targets: ['l2', 'mainLock'] },
         { id: 'c3', label: 'C3', x: 668, y: 100, powered: false, targets: ['mainLock'] }
       ],
+      ballastAssembly: {
+        id: 'ballastMain',
+        x: 470,
+        y: 60,
+        targets: ['mainLock'],
+        nodeA: { x: 424, y: 118, label: 'NODE A', active: false },
+        nodeB: { x: 516, y: 118, label: 'NODE B', active: false }
+      },
       lasers: [
         { id: 'l1', x: 565, y: 185, w: 12, h: 170, disableWhen: ['c1'] },
         { id: 'l2', x: 785, y: 215, w: 12, h: 110, disableWhen: ['c2'] }
@@ -154,7 +178,7 @@
         x: 720,
         y: 270,
         pinCount: 5,
-        requiredSolenoids: ['c1', 'c2', 'c3'],
+        requiredSolenoids: ['c1', 'c2', 'c3', 'ballastMain'],
         targetGateId: 'exitGate'
       },
       batteries: [
