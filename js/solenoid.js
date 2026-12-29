@@ -171,24 +171,38 @@
       this.active = Boolean(data.active);
       this.toggleable = data.toggleable !== undefined ? data.toggleable : true;
       this.plungerPos = this.active ? 1 : 0; // 0 = retracted (inactive), 1 = extended/locked (active)
+      this.cooldownDuration = data.cooldownDuration || 0.75;
+      this.cooldownTimer = 0;
       this.flashTimer = 0;
+      this.flashDuration = 0.5;
       this.phase = Math.random() * Math.PI * 2;
     }
 
+    isOnCooldown() {
+      return this.cooldownTimer > 0;
+    }
+
     toggle() {
+      if (this.cooldownTimer > 0) {
+        return false;
+      }
       if (this.active && !this.toggleable) {
         this.flashTimer = 0.25;
         return false;
       }
       this.active = !this.active;
-      this.flashTimer = 0.45;
+      this.cooldownTimer = this.cooldownDuration;
+      this.flashTimer = this.flashDuration;
       return true;
     }
 
     update(dt) {
       this.phase += dt * (this.active ? 7 : 2);
       const target = this.active ? 1 : 0;
-      this.plungerPos += (target - this.plungerPos) * Math.min(1, dt * 10);
+      this.plungerPos += (target - this.plungerPos) * Math.min(1, dt * 12);
+      if (this.cooldownTimer > 0) {
+        this.cooldownTimer = Math.max(0, this.cooldownTimer - dt);
+      }
       if (this.flashTimer > 0) {
         this.flashTimer = Math.max(0, this.flashTimer - dt);
       }
@@ -238,15 +252,28 @@
         ctx.setLineDash([]);
       }
 
-      // Active glow halo
+      // Active glow halo & successful activation shockwave ring
       if (this.active || this.flashTimer > 0) {
         const aura = ctx.createRadialGradient(this.x, this.y, 4, this.x, this.y, 38);
-        aura.addColorStop(0, this.active ? 'rgba(34, 211, 238, 0.32)' : 'rgba(245, 158, 11, 0.25)');
+        aura.addColorStop(0, this.active ? 'rgba(34, 211, 238, 0.34)' : 'rgba(245, 158, 11, 0.26)');
         aura.addColorStop(1, 'rgba(34, 211, 238, 0)');
         ctx.fillStyle = aura;
         ctx.beginPath();
         ctx.arc(this.x, this.y, 38, 0, Math.PI * 2);
         ctx.fill();
+      }
+
+      if (this.flashTimer > 0) {
+        const prog = 1 - this.flashTimer / this.flashDuration;
+        const ringR = 24 + prog * 34;
+        const ringA = Math.max(0, 1 - prog) * 0.85;
+        ctx.strokeStyle = this.active
+          ? `rgba(74, 222, 128, ${ringA})`
+          : `rgba(251, 191, 36, ${ringA})`;
+        ctx.lineWidth = 3 * (1 - prog) + 1;
+        ctx.beginPath();
+        ctx.arc(this.x, this.y, ringR, 0, Math.PI * 2);
+        ctx.stroke();
       }
 
       // 1. Mechanical chamber housing
@@ -304,10 +331,19 @@
       ctx.fillStyle = this.active ? '#4ade80' : '#fbbf24';
       ctx.fillText(this.active ? 'ACTIVE' : 'INACTIVE', this.x, top + this.h + 21);
 
+      // Cooldown recharge bar
+      if (this.cooldownTimer > 0) {
+        const ratio = Math.min(1, this.cooldownTimer / this.cooldownDuration);
+        ctx.fillStyle = 'rgba(15, 23, 42, 0.85)';
+        ctx.fillRect(this.x - 18, top + this.h + 24, 36, 3);
+        ctx.fillStyle = '#38bdf8';
+        ctx.fillRect(this.x - 18, top + this.h + 24, 36 * (1 - ratio), 3);
+      }
+
       if (playerNear) {
         ctx.font = 'bold 9px Consolas, monospace';
-        ctx.fillStyle = '#e0f2fe';
-        ctx.fillText('[SPACE / CLICK]', this.x, top - 8);
+        ctx.fillStyle = this.cooldownTimer > 0 ? '#94a3b8' : '#e0f2fe';
+        ctx.fillText(this.cooldownTimer > 0 ? 'COOLING...' : '[SPACE / CLICK]', this.x, top - 8);
       }
 
       ctx.restore();

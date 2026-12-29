@@ -452,11 +452,13 @@
       }
     }
 
-    _activatePulse() {
+    _activatePulse(preHitId = null) {
       if (this.player.pulseCooldown > 0) return false;
       if (this.battery.consume(this.battery.pulseCost)) {
         this.player.pulseCooldown = 0.25;
-        this.pulses.push(new global.MagneticPulse(this.player.x, this.player.y, 125));
+        const pulse = new global.MagneticPulse(this.player.x, this.player.y, 125);
+        if (preHitId) pulse.hitIds.add(preHitId);
+        this.pulses.push(pulse);
         this.audio.playPulse();
         this.spawnParticles(this.player.x, this.player.y, '#38bdf8', 10);
         return true;
@@ -532,11 +534,23 @@
       } else if (target.type === 'ballastNode') {
         const node = target.entity;
         const dist = global.Collision.distance(this.player.x, this.player.y, node.x, node.y);
-        if (dist <= 125) {
-          this._activatePulse();
-        } else {
+        if (dist > 125) {
           this.audio.playEmptyClick();
           this.showToast(`Move closer to ${node.label} to interact!`, 1.4);
+          return;
+        }
+        if (node.isOnCooldown()) {
+          this.audio.playEmptyClick();
+          this.showToast(`${node.label} recharging...`, 0.9);
+          return;
+        }
+        if (this._activatePulse(node.id)) {
+          if (node.toggle()) {
+            this.audio.playSolenoidToggle(node.active);
+            this.spawnParticles(node.x, node.y, node.active ? '#22d3ee' : '#fbbf24', 16);
+            this.triggerShake(3.2, 0.14);
+            this.showToast(`${node.label} PLUNGER ${node.active ? 'ACTIVE' : 'INACTIVE'}`, 1.2);
+          }
         }
       } else if (target.type === 'pad') {
         this.showToast('Stand on CHG pad to recharge battery.', 1.4);
