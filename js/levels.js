@@ -41,6 +41,8 @@
         id: 'ballastMain',
         x: 590,
         y: 88,
+        sequence: ['A', 'B'],
+        beatDuration: 1.6,
         targets: ['mainLock'],
         nodeA: { x: 540, y: 165, label: 'NODE A', active: false },
         nodeB: { x: 645, y: 165, label: 'NODE B', active: false }
@@ -95,6 +97,8 @@
         id: 'ballastMain',
         x: 680,
         y: 86,
+        sequence: ['A', 'B', 'A'],
+        beatDuration: 1.45,
         targets: ['mainLock'],
         nodeA: { x: 642, y: 162, label: 'NODE A', active: false },
         nodeB: { x: 718, y: 162, label: 'NODE B', active: false }
@@ -162,6 +166,8 @@
         id: 'ballastMain',
         x: 470,
         y: 60,
+        sequence: ['A', 'B', 'A', 'B'],
+        beatDuration: 1.35,
         targets: ['mainLock'],
         nodeA: { x: 424, y: 118, label: 'NODE A', active: false },
         nodeB: { x: 516, y: 118, label: 'NODE B', active: false }

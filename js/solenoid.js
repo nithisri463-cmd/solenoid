@@ -352,50 +352,158 @@
 
   /**
    * Main Chamber-Ballast Solenoid assembly combining Node A, Node B,
-   * and the central pressurized ballast chamber.
+   * a rhythmic activation sequence, visual timing indicator, and central ballast chamber.
    */
   class ChamberBallastSolenoid {
     constructor(data) {
       this.id = data.id || 'ballastMain';
       this.x = data.x;
       this.y = data.y;
-      this.w = data.w || 74;
-      this.h = data.h || 48;
+      this.w = data.w || 104;
+      this.h = data.h || 54;
       this.targets = data.targets || ['mainLock'];
       this.nodeA = new BallastNode(Object.assign({ id: `${this.id}_A`, label: 'NODE A' }, data.nodeA));
       this.nodeB = new BallastNode(Object.assign({ id: `${this.id}_B`, label: 'NODE B' }, data.nodeB));
       this.ballastLevel = 0; // 0..1 pressure/ballast equalization
       this.engaged = false;
+
+      // Rhythmic sequence & beginner-friendly timing window
+      this.sequence = data.sequence || ['A', 'B'];
+      this.sequenceIndex = 0;
+      this.beatDuration = data.beatDuration || 1.5; // 1.5s per sweep (relaxed for beginners)
+      this.beatPos = 0; // Ping-pong 0..1..0
+      this.beatDir = 1;
+      this.windowCenter = 0.5;
+      this.windowHalfWidth = data.windowHalfWidth || 0.2; // Generous 40% green zone
+      this.feedbackTimer = 0;
+      this.feedbackType = 'none'; // 'success' | 'fail'
+      this.feedbackText = '';
     }
 
     getNodes() {
       return [this.nodeA, this.nodeB];
     }
 
+    getExpectedNodeKey() {
+      if (this.engaged || this.sequenceIndex >= this.sequence.length) return null;
+      return this.sequence[this.sequenceIndex];
+    }
+
+    isInTimingWindow() {
+      return Math.abs(this.beatPos - this.windowCenter) <= this.windowHalfWidth;
+    }
+
+    /**
+     * Evaluates a player pulse/click on a specific BallastNode against the rhythmic sequence & timing.
+     * Returns { outcome: 'success' | 'completed' | 'wrong_timing' | 'wrong_node' | 'cooldown' | 'already_engaged', node }
+     */
+    attemptNodeActivation(node) {
+      if (this.engaged) {
+        return { outcome: 'already_engaged', node };
+      }
+      if (node.isOnCooldown()) {
+        return { outcome: 'cooldown', node };
+      }
+
+      const nodeKey = node === this.nodeA ? 'A' : 'B';
+      const expectedKey = this.getExpectedNodeKey();
+      const inWindow = this.isInTimingWindow();
+
+      // Start node cooldown either way so player can't spam
+      node.cooldownTimer = node.cooldownDuration;
+      node.flashTimer = node.flashDuration;
+
+      if (nodeKey !== expectedKey) {
+        this.sequenceIndex = Math.max(0, this.sequenceIndex - 1);
+        this.feedbackType = 'fail';
+        this.feedbackText = `WRONG NODE! PULSE NODE ${expectedKey}`;
+        this.feedbackTimer = 1.1;
+        this._syncNodeStates();
+        return { outcome: 'wrong_node', node, expectedKey };
+      }
+
+      if (!inWindow) {
+        this.sequenceIndex = Math.max(0, this.sequenceIndex - 1);
+        this.feedbackType = 'fail';
+        this.feedbackText = 'OFF-BEAT! PULSE IN GREEN ZONE';
+        this.feedbackTimer = 1.1;
+        this._syncNodeStates();
+        return { outcome: 'wrong_timing', node, expectedKey };
+      }
+
+      // Correct node & within timing window!
+      this.sequenceIndex++;
+      this._syncNodeStates();
+
+      if (this.sequenceIndex >= this.sequence.length) {
+        this.engaged = true;
+        this.nodeA.active = true;
+        this.nodeB.active = true;
+        this.feedbackType = 'success';
+        this.feedbackText = 'BALLAST SYNCED!';
+        this.feedbackTimer = 1.6;
+        return { outcome: 'completed', node };
+      }
+
+      this.feedbackType = 'success';
+      this.feedbackText = `SYNC HIT! (${this.sequenceIndex}/${this.sequence.length})`;
+      this.feedbackTimer = 0.95;
+      return { outcome: 'success', node };
+    }
+
+    _syncNodeStates() {
+      // Light up nodes according to completed steps in sequence
+      let aDone = false;
+      let bDone = false;
+      for (let i = 0; i < this.sequenceIndex; i++) {
+        if (this.sequence[i] === 'A') aDone = true;
+        if (this.sequence[i] === 'B') bDone = true;
+      }
+      this.nodeA.active = aDone;
+      this.nodeB.active = bDone;
+    }
+
     hitByPulse(pulse) {
       const nodes = this.getNodes();
-      const changed = [];
+      const results = [];
       for (let i = 0; i < nodes.length; i++) {
         const node = nodes[i];
         if (pulse.hitIds.has(node.id)) continue;
         const d = global.Collision.distance(pulse.x, pulse.y, node.x, node.y);
         if (d <= pulse.radius + node.radius) {
           pulse.hitIds.add(node.id);
-          if (node.toggle()) {
-            changed.push(node);
-          }
+          results.push(this.attemptNodeActivation(node));
         }
       }
-      return changed;
+      return results;
     }
 
     update(dt) {
       this.nodeA.update(dt);
       this.nodeB.update(dt);
-      const bothActive = this.nodeA.active && this.nodeB.active;
-      const target = bothActive ? 1 : 0;
-      this.ballastLevel += (target - this.ballastLevel) * Math.min(1, dt * 4.5);
-      this.engaged = bothActive;
+
+      // Smooth ping-pong timing beat
+      if (!this.engaged) {
+        this.beatPos += (this.beatDir * dt) / (this.beatDuration * 0.5);
+        if (this.beatPos >= 1) {
+          this.beatPos = 1;
+          this.beatDir = -1;
+        } else if (this.beatPos <= 0) {
+          this.beatPos = 0;
+          this.beatDir = 1;
+        }
+      }
+
+      if (this.feedbackTimer > 0) {
+        this.feedbackTimer = Math.max(0, this.feedbackTimer - dt);
+      }
+
+      const target = this.engaged
+        ? 1
+        : this.sequence.length > 0
+          ? this.sequenceIndex / this.sequence.length
+          : 0;
+      this.ballastLevel += (target - this.ballastLevel) * Math.min(1, dt * 5);
     }
 
     draw(ctx, player, time) {
@@ -403,12 +511,56 @@
       this.nodeA.drawConnectionLine(ctx, this.x, this.y, time);
       this.nodeB.drawConnectionLine(ctx, this.x, this.y, time);
 
+      const inWindow = this.isInTimingWindow();
+      const expectedKey = this.getExpectedNodeKey();
+
+      // Rhythmic Timing Indicator Bar above the Main Chamber-Ballast tank
+      if (!this.engaged) {
+        const barW = 134;
+        const barH = 12;
+        const barX = this.x - barW / 2;
+        const barY = this.y - this.h / 2 - 22;
+
+        ctx.save();
+        ctx.fillStyle = '#07111c';
+        ctx.strokeStyle = inWindow ? '#4ade80' : '#334155';
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        ctx.roundRect(barX, barY, barW, barH, 5);
+        ctx.fill();
+        ctx.stroke();
+
+        // Green Sync Window
+        const winStart = this.windowCenter - this.windowHalfWidth;
+        const winW = this.windowHalfWidth * 2 * barW;
+        ctx.fillStyle = inWindow ? 'rgba(74, 222, 128, 0.48)' : 'rgba(34, 197, 94, 0.25)';
+        ctx.fillRect(barX + winStart * barW, barY + 1, winW, barH - 2);
+
+        // Moving Beat Marker
+        const markerX = barX + 4 + this.beatPos * (barW - 8);
+        ctx.fillStyle = inWindow ? '#86efac' : '#38bdf8';
+        ctx.beginPath();
+        ctx.roundRect(markerX - 3, barY - 2, 6, barH + 4, 2);
+        ctx.fill();
+
+        ctx.font = 'bold 8px Consolas, monospace';
+        ctx.textAlign = 'center';
+        ctx.fillStyle = inWindow ? '#86efac' : '#94a3b8';
+        ctx.fillText(inWindow ? 'PULSE NOW!' : 'WAIT FOR GREEN', this.x, barY - 4);
+        ctx.restore();
+      }
+
       // Central Main Chamber-Ballast tank
       const left = this.x - this.w / 2;
       const top = this.y - this.h / 2;
+      let borderCol = this.engaged ? '#22c55e' : '#38bdf8';
+      if (this.feedbackTimer > 0) {
+        borderCol = this.feedbackType === 'success' ? '#4ade80' : '#ef4444';
+      }
+
       ctx.save();
       ctx.fillStyle = '#0c1a29';
-      ctx.strokeStyle = this.engaged ? '#22c55e' : '#38bdf8';
+      ctx.strokeStyle = borderCol;
       ctx.lineWidth = 2.5;
       ctx.beginPath();
       ctx.roundRect(left, top, this.w, this.h, 8);
@@ -416,29 +568,78 @@
       ctx.stroke();
 
       // Internal ballast fluid level gauge
-      const fillH = (this.h - 16) * this.ballastLevel;
+      const fillH = (this.h - 14) * this.ballastLevel;
       if (fillH > 1) {
-        ctx.fillStyle = this.engaged ? 'rgba(34, 197, 94, 0.35)' : 'rgba(56, 189, 248, 0.32)';
-        ctx.fillRect(left + 6, top + this.h - 8 - fillH, this.w - 12, fillH);
+        ctx.fillStyle = this.engaged ? 'rgba(34, 197, 94, 0.35)' : 'rgba(56, 189, 248, 0.28)';
+        ctx.fillRect(left + 5, top + this.h - 7 - fillH, this.w - 10, fillH);
       }
 
-      // Header & status readout
+      // Header
       ctx.font = 'bold 8px Consolas, monospace';
       ctx.textAlign = 'center';
       ctx.fillStyle = '#93c5fd';
       ctx.fillText('CHAMBER BALLAST', this.x, top + 12);
 
-      ctx.font = 'bold 10px Consolas, monospace';
-      ctx.fillStyle = this.engaged ? '#4ade80' : '#fbbf24';
-      const activeCount = (this.nodeA.active ? 1 : 0) + (this.nodeB.active ? 1 : 0);
-      ctx.fillText(this.engaged ? 'ENGAGED' : `NODES ${activeCount}/2`, this.x, top + 29);
+      // Sequence progress pips: e.g. [A] [B] [A]
+      const pipSize = 14;
+      const pipGap = 6;
+      const totalW = this.sequence.length * pipSize + (this.sequence.length - 1) * pipGap;
+      const startPipX = this.x - totalW / 2;
+      const pipY = top + 18;
+      for (let i = 0; i < this.sequence.length; i++) {
+        const px = startPipX + i * (pipSize + pipGap);
+        const done = this.engaged || i < this.sequenceIndex;
+        const current = !this.engaged && i === this.sequenceIndex;
+        ctx.fillStyle = done
+          ? 'rgba(34, 197, 94, 0.35)'
+          : current
+            ? 'rgba(56, 189, 248, 0.3)'
+            : 'rgba(15, 23, 42, 0.8)';
+        ctx.strokeStyle = done ? '#4ade80' : current ? '#22d3ee' : '#334155';
+        ctx.lineWidth = current ? 1.8 : 1.2;
+        ctx.beginPath();
+        ctx.roundRect(px, pipY, pipSize, pipSize, 3);
+        ctx.fill();
+        ctx.stroke();
 
-      // Pressure indicator bar
-      ctx.fillStyle = '#071019';
-      ctx.fillRect(left + 10, top + this.h - 11, this.w - 20, 4);
-      ctx.fillStyle = this.engaged ? '#4ade80' : '#38bdf8';
-      ctx.fillRect(left + 10, top + this.h - 11, (this.w - 20) * this.ballastLevel, 4);
+        ctx.font = 'bold 9px Consolas, monospace';
+        ctx.fillStyle = done ? '#86efac' : current ? '#e0f2fe' : '#64748b';
+        ctx.fillText(this.sequence[i], px + pipSize / 2, pipY + 10);
+      }
+
+      // Status / feedback readout
+      ctx.font = 'bold 8px Consolas, monospace';
+      if (this.feedbackTimer > 0 && this.feedbackText) {
+        ctx.fillStyle = this.feedbackType === 'success' ? '#4ade80' : '#f87171';
+        ctx.fillText(this.feedbackText, this.x, top + this.h - 7);
+      } else {
+        ctx.fillStyle = this.engaged ? '#4ade80' : '#fbbf24';
+        ctx.fillText(
+          this.engaged ? 'ENGAGED' : `SEQ ${this.sequenceIndex}/${this.sequence.length}`,
+          this.x,
+          top + this.h - 7
+        );
+      }
       ctx.restore();
+
+      // Target timing ring around the NEXT expected node
+      if (!this.engaged && expectedKey) {
+        const targetNode = expectedKey === 'A' ? this.nodeA : this.nodeB;
+        const ringScale = 1.55 - Math.abs(this.beatPos - this.windowCenter) * 0.9;
+        const r = Math.max(26, 26 * ringScale + 6);
+        ctx.save();
+        ctx.strokeStyle = inWindow ? 'rgba(74, 222, 128, 0.92)' : 'rgba(56, 189, 248, 0.48)';
+        ctx.lineWidth = inWindow ? 2.6 : 1.5;
+        ctx.beginPath();
+        ctx.arc(targetNode.x, targetNode.y, r, 0, Math.PI * 2);
+        ctx.stroke();
+
+        ctx.font = 'bold 8px Consolas, monospace';
+        ctx.textAlign = 'center';
+        ctx.fillStyle = inWindow ? '#4ade80' : '#7dd3fc';
+        ctx.fillText('NEXT', targetNode.x, targetNode.y - targetNode.h / 2 - 18);
+        ctx.restore();
+      }
 
       // Draw Node A and Node B
       const nearA = player
